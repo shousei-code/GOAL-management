@@ -60,15 +60,19 @@ check('未知の商品は null', matchProduct_('謎の新商品'), null);
 section('部門判定');
 check('4桁は 004Vivate', classifyOrder_('1632', '山田 太郎').dept, DEPT.VIVATE);
 check('5桁は 008BIJU', classifyOrder_('16647', 'カラープラス東住吉店').dept, DEPT.BIJU);
-check('5桁でも旗の台は 006', classifyOrder_('16871', 'カラープラス旗の台店').dept, DEPT.CP_HATA);
-check('5桁でも高田は 007', classifyOrder_('16879', 'カラープラスそよら横浜高田店').dept, DEPT.CP_TAKA);
+check('旗の台も 008BIJU（自社店舗宛も卸に含める）',
+  classifyOrder_('16871', 'カラープラス旗の台店').dept, DEPT.BIJU);
+check('高田も 008BIJU', classifyOrder_('16879', 'カラープラスそよら横浜高田店').dept, DEPT.BIJU);
 check('5桁でも送付先が店舗名でなければ印をつける',
   classifyOrder_('11111', '木田昌吾').note !== '', true);
 check('keep は 001KEEP', classifyOrder_('keep20260924', 'Keep HAIR DESIGN').dept, DEPT.KEEP);
 check('three は 002THREE', classifyOrder_('three-20', 'THREE by KEEP').dept, DEPT.THREE);
 check('sense は 003SENSE', classifyOrder_('sense20260906', 'SENSE beauty salon').dept, DEPT.SENSE);
-check('未登録の取引先は 005AGT', classifyOrder_('koujitsu', '株式会社koujitsu').dept, DEPT.AGT);
-check('005AGT には注意書きがつく', classifyOrder_('koujitsu', '株式会社koujitsu').note !== '', true);
+check('koujitsu は 004Vivate', classifyOrder_('koujitsu', '株式会社koujitsu').dept, DEPT.VIVATE);
+check('LOUNGE は 008BIJU',
+  classifyOrder_('LOUNGE Hair&Grooming', 'LOUNGE Hair&Grooming つつじヶ丘店').dept, DEPT.BIJU);
+check('未登録の取引先は 000共通', classifyOrder_('謎の商店', '謎の商店').dept, DEPT.COMMON);
+check('000共通に入れたら注意書きがつく', classifyOrder_('謎の商店', '謎の商店').note !== '', true);
 check('判定できなければ 000共通', classifyOrder_('', '').dept, DEPT.COMMON);
 
 section('年月の和暦表記');

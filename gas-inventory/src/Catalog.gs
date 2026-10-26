@@ -110,44 +110,47 @@ var DEPT = {
   BIJU:    '008BIJU'
 };
 
-/** 注文番号に含まれる店舗名 -> 部門 */
-var SALON_RULES = [
-  { re: /keep|キープ/i,  dept: DEPT.KEEP,  name: 'KEEP HAIR DESIGN' },
-  { re: /three|スリー/i, dept: DEPT.THREE, name: 'THREE by KEEP' },
-  { re: /sense|センス/i, dept: DEPT.SENSE, name: 'SENSE beauty salon' }
-];
-
 /**
- * 5 桁の注文番号（カラープラス向け）のうち、自社サロン宛だけを分ける。
- * 006CP旗の台・007CP高田は自社店舗なので、卸である 008BIJU とは別部門になります。
+ * 注文番号・送付先に出てくる取引先名 -> 部門。**上から順に**判定します。
+ *
+ * koujitsu … Vivate の EC 向け取引なので 004Vivate
+ * LOUNGE   … ビジュの BtoB 卸なので 008BIJU
  */
-var CP_OWN_STORES = [
-  { re: /旗の台/, dept: DEPT.CP_HATA },
-  { re: /高田/,   dept: DEPT.CP_TAKA }
+var PARTNER_RULES = [
+  // THREE / SENSE を先に判定する（「THREE by KEEP」が KEEP に当たってしまうため）
+  { re: /three|スリー/i,           dept: DEPT.THREE,  name: 'THREE by KEEP' },
+  { re: /sense|センス/i,           dept: DEPT.SENSE,  name: 'SENSE beauty salon' },
+  { re: /keep|キープ/i,            dept: DEPT.KEEP,   name: 'KEEP HAIR DESIGN' },
+  { re: /koujitsu|コウジツ/i,      dept: DEPT.VIVATE, name: '株式会社koujitsu' },
+  { re: /lounge|ラウンジ/i,        dept: DEPT.BIJU,   name: 'LOUNGE Hair&Grooming' }
 ];
 
 /**
  * 注文番号（＋送付先名）から部門を判定する。
+ *
+ * ※ 005AGT / 006CP旗の台 / 007CP高田 には、この受注データからは何も入りません
+ *   （部門別 PL と列をそろえるため、集計表には 0 の列として残しています）。
+ *   カラープラス各店への出荷は、自社店舗宛も含めてすべて 008BIJU（卸）です。
+ *
  * @return {{dept: string, partner: string, note: string}}
  */
 function classifyOrder_(orderNo, shipTo) {
   var no = normalizeText_(orderNo);
   var to = normalizeText_(shipTo);
 
-  // 1. 注文番号に自社サロン名が入っているもの
-  for (var i = 0; i < SALON_RULES.length; i++) {
-    if (SALON_RULES[i].re.test(no)) {
-      return { dept: SALON_RULES[i].dept, partner: SALON_RULES[i].name, note: '' };
+  var byPartner = function (text) {
+    for (var i = 0; i < PARTNER_RULES.length; i++) {
+      if (PARTNER_RULES[i].re.test(text)) return PARTNER_RULES[i];
     }
-  }
+    return null;
+  };
 
-  // 2. 5 桁＝カラープラス向け。自社店舗宛は 006 / 007 に振り分ける
+  // 1. まず注文番号に取引先名が入っていないか見る（こちらが一番確実）
+  var hit = byPartner(no);
+  if (hit) return { dept: hit.dept, partner: hit.name, note: '' };
+
+  // 2. 5 桁＝カラープラス向け。自社店舗宛も含めてすべて 008BIJU（卸）
   if (/^\d{5}$/.test(no)) {
-    for (var j = 0; j < CP_OWN_STORES.length; j++) {
-      if (CP_OWN_STORES[j].re.test(to)) {
-        return { dept: CP_OWN_STORES[j].dept, partner: to, note: '' };
-      }
-    }
     var note = /カラープラス/.test(to) ? '' : '5桁だが送付先が「カラープラス」ではありません';
     return { dept: DEPT.BIJU, partner: to, note: note };
   }
@@ -157,15 +160,17 @@ function classifyOrder_(orderNo, shipTo) {
     return { dept: DEPT.VIVATE, partner: to, note: '' };
   }
 
-  // 4. 数字でない注文番号＝取引先名が入った発注。代理店として 005AGT に入れる
-  if (no !== '' && !/^\d+$/.test(no)) {
-    return {
-      dept: DEPT.AGT, partner: to || no,
-      note: '未登録の取引先です。005AGT に入れています（部門の割り当てを確認してください）'
-    };
-  }
+  // 4. 注文番号で分からなければ送付先名で判定する
+  hit = byPartner(to);
+  if (hit) return { dept: hit.dept, partner: hit.name, note: '' };
 
-  return { dept: DEPT.COMMON, partner: to, note: '注文番号の形式から部門を判定できません' };
+  // 5. どのルールにも当てはまらないものは 000共通 に入れ、要確認として印をつける
+  return {
+    dept: DEPT.COMMON,
+    partner: to || no,
+    note: no === '' ? '注文番号がありません'
+                    : '未登録の取引先です。000共通 に入れています（部門の割り当てを確認してください）'
+  };
 }
 
 // ---------------------------------------------------------------------------

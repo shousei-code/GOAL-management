@@ -5,7 +5,7 @@
  * 直接編集せず、src/ を直してから次のコマンドで作り直してください。
  *   node tools/build-bundle.js
  *
- * 生成日時: 2026-10-26T04:36:46.317Z
+ * 生成日時: 2026-10-26T05:12:34.778Z
  */
 
 // ==========================================================================
@@ -283,44 +283,47 @@ var DEPT = {
   BIJU:    '008BIJU'
 };
 
-/** 注文番号に含まれる店舗名 -> 部門 */
-var SALON_RULES = [
-  { re: /keep|キープ/i,  dept: DEPT.KEEP,  name: 'KEEP HAIR DESIGN' },
-  { re: /three|スリー/i, dept: DEPT.THREE, name: 'THREE by KEEP' },
-  { re: /sense|センス/i, dept: DEPT.SENSE, name: 'SENSE beauty salon' }
-];
-
 /**
- * 5 桁の注文番号（カラープラス向け）のうち、自社サロン宛だけを分ける。
- * 006CP旗の台・007CP高田は自社店舗なので、卸である 008BIJU とは別部門になります。
+ * 注文番号・送付先に出てくる取引先名 -> 部門。**上から順に**判定します。
+ *
+ * koujitsu … Vivate の EC 向け取引なので 004Vivate
+ * LOUNGE   … ビジュの BtoB 卸なので 008BIJU
  */
-var CP_OWN_STORES = [
-  { re: /旗の台/, dept: DEPT.CP_HATA },
-  { re: /高田/,   dept: DEPT.CP_TAKA }
+var PARTNER_RULES = [
+  // THREE / SENSE を先に判定する（「THREE by KEEP」が KEEP に当たってしまうため）
+  { re: /three|スリー/i,           dept: DEPT.THREE,  name: 'THREE by KEEP' },
+  { re: /sense|センス/i,           dept: DEPT.SENSE,  name: 'SENSE beauty salon' },
+  { re: /keep|キープ/i,            dept: DEPT.KEEP,   name: 'KEEP HAIR DESIGN' },
+  { re: /koujitsu|コウジツ/i,      dept: DEPT.VIVATE, name: '株式会社koujitsu' },
+  { re: /lounge|ラウンジ/i,        dept: DEPT.BIJU,   name: 'LOUNGE Hair&Grooming' }
 ];
 
 /**
  * 注文番号（＋送付先名）から部門を判定する。
+ *
+ * ※ 005AGT / 006CP旗の台 / 007CP高田 には、この受注データからは何も入りません
+ *   （部門別 PL と列をそろえるため、集計表には 0 の列として残しています）。
+ *   カラープラス各店への出荷は、自社店舗宛も含めてすべて 008BIJU（卸）です。
+ *
  * @return {{dept: string, partner: string, note: string}}
  */
 function classifyOrder_(orderNo, shipTo) {
   var no = normalizeText_(orderNo);
   var to = normalizeText_(shipTo);
 
-  // 1. 注文番号に自社サロン名が入っているもの
-  for (var i = 0; i < SALON_RULES.length; i++) {
-    if (SALON_RULES[i].re.test(no)) {
-      return { dept: SALON_RULES[i].dept, partner: SALON_RULES[i].name, note: '' };
+  var byPartner = function (text) {
+    for (var i = 0; i < PARTNER_RULES.length; i++) {
+      if (PARTNER_RULES[i].re.test(text)) return PARTNER_RULES[i];
     }
-  }
+    return null;
+  };
 
-  // 2. 5 桁＝カラープラス向け。自社店舗宛は 006 / 007 に振り分ける
+  // 1. まず注文番号に取引先名が入っていないか見る（こちらが一番確実）
+  var hit = byPartner(no);
+  if (hit) return { dept: hit.dept, partner: hit.name, note: '' };
+
+  // 2. 5 桁＝カラープラス向け。自社店舗宛も含めてすべて 008BIJU（卸）
   if (/^\d{5}$/.test(no)) {
-    for (var j = 0; j < CP_OWN_STORES.length; j++) {
-      if (CP_OWN_STORES[j].re.test(to)) {
-        return { dept: CP_OWN_STORES[j].dept, partner: to, note: '' };
-      }
-    }
     var note = /カラープラス/.test(to) ? '' : '5桁だが送付先が「カラープラス」ではありません';
     return { dept: DEPT.BIJU, partner: to, note: note };
   }
@@ -330,15 +333,17 @@ function classifyOrder_(orderNo, shipTo) {
     return { dept: DEPT.VIVATE, partner: to, note: '' };
   }
 
-  // 4. 数字でない注文番号＝取引先名が入った発注。代理店として 005AGT に入れる
-  if (no !== '' && !/^\d+$/.test(no)) {
-    return {
-      dept: DEPT.AGT, partner: to || no,
-      note: '未登録の取引先です。005AGT に入れています（部門の割り当てを確認してください）'
-    };
-  }
+  // 4. 注文番号で分からなければ送付先名で判定する
+  hit = byPartner(to);
+  if (hit) return { dept: hit.dept, partner: hit.name, note: '' };
 
-  return { dept: DEPT.COMMON, partner: to, note: '注文番号の形式から部門を判定できません' };
+  // 5. どのルールにも当てはまらないものは 000共通 に入れ、要確認として印をつける
+  return {
+    dept: DEPT.COMMON,
+    partner: to || no,
+    note: no === '' ? '注文番号がありません'
+                    : '未登録の取引先です。000共通 に入れています（部門の割り当てを確認してください）'
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -1213,6 +1218,133 @@ function setupGmailTrigger() {
 }
 
 // ==========================================================================
+// ChatworkIntake.gs
+// ==========================================================================
+
+/**
+ * ChatWork に届いた CSV を自動で取り込む。
+ *
+ * 毎月 ChatWork に CSV が上がるなら、誰かが PC にダウンロードする必要がなくなります。
+ * GAS が直接 ChatWork から受け取って、そのままスプレッドシートに反映します。
+ *
+ * 【準備】スクリプト プロパティに次を登録してください。
+ *   CHATWORK_TOKEN        ChatWork の API トークン
+ *                         （ChatWork 右上のアイコン > サービス連携 > API Token で発行）
+ *   CHATWORK_ROOM_ID      CSV が届くチャットのルーム ID
+ *                         （そのチャットを開いたときの URL 末尾 #!rid123456789 の数字部分）
+ *   CHATWORK_FILE_PATTERN 取り込むファイル名の条件（省略可・既定は CSV/Excel すべて）
+ */
+
+var CHATWORK_API = 'https://api.chatwork.com/v2';
+var CHATWORK_SEEN_KEY = 'CHATWORK_SEEN_FILE_IDS';
+
+function chatworkConfig_() {
+  return {
+    token: prop_('CHATWORK_TOKEN', ''),
+    roomId: prop_('CHATWORK_ROOM_ID', ''),
+    pattern: new RegExp(prop_('CHATWORK_FILE_PATTERN', '\\.(csv|tsv|xlsx|xls)$'), 'i')
+  };
+}
+
+/** 取込済みの ChatWork ファイル ID（同じファイルを二度取り込まないため） */
+function chatworkSeen_() {
+  var raw = PropertiesService.getScriptProperties().getProperty(CHATWORK_SEEN_KEY) || '';
+  var set = {};
+  raw.split(',').forEach(function (id) { if (id) set[id] = true; });
+  return set;
+}
+
+function saveChatworkSeen_(set) {
+  // 増え続けないよう、新しい方から 500 件だけ残す
+  var ids = Object.keys(set).slice(-500);
+  PropertiesService.getScriptProperties().setProperty(CHATWORK_SEEN_KEY, ids.join(','));
+}
+
+function chatworkFetch_(path, token) {
+  var res = UrlFetchApp.fetch(CHATWORK_API + path, {
+    headers: { 'x-chatworktoken': token },
+    muteHttpExceptions: true
+  });
+  var code = res.getResponseCode();
+  if (code !== 200) {
+    throw new Error('ChatWork API エラー (' + code + '): ' + res.getContentText().slice(0, 200));
+  }
+  return JSON.parse(res.getContentText());
+}
+
+/**
+ * ChatWork のルームに上がっているファイルを取込フォルダへ保存し、そのまま取込・集計する。
+ * 時間主導型トリガーから 1 日 1 回ほど呼ぶ想定です。
+ */
+function importFromChatwork() {
+  var cfg = chatworkConfig_();
+  if (!cfg.token || !cfg.roomId) {
+    console.log('CHATWORK_TOKEN / CHATWORK_ROOM_ID が未設定のため、ChatWork 取込はスキップします');
+    return { saved: 0 };
+  }
+
+  var seen = chatworkSeen_();
+  var files = chatworkFetch_('/rooms/' + cfg.roomId + '/files', cfg.token);
+  var intake = getIntakeFolder_();
+  var saved = 0;
+
+  files.forEach(function (f) {
+    var id = String(f.file_id);
+    if (seen[id]) return;
+    if (!cfg.pattern.test(f.filename || '')) return;
+
+    try {
+      var detail = chatworkFetch_(
+        '/rooms/' + cfg.roomId + '/files/' + id + '?create_download_url=1', cfg.token);
+      if (!detail.download_url) throw new Error('ダウンロード URL を取得できませんでした');
+
+      // ダウンロード URL の有効期限は短いので、取得したらすぐ落とす
+      var blob = UrlFetchApp.fetch(detail.download_url).getBlob().setName(f.filename);
+
+      var name = f.filename;
+      if (intake.getFilesByName(name).hasNext()) {
+        name = Utilities.formatDate(new Date(), CONFIG.TIMEZONE, 'yyyyMMddHHmmss') + '_' + name;
+        blob.setName(name);
+      }
+      intake.createFile(blob);
+      seen[id] = true;
+      saved++;
+      console.log('ChatWork から取得: %s', name);
+    } catch (e) {
+      writeLog_(f.filename || ('file_id:' + id), 'ChatWork', '', 0, 0, 0, 'ERROR',
+        String(e && e.message ? e.message : e));
+    }
+  });
+
+  saveChatworkSeen_(seen);
+  if (saved > 0) runImport();
+  return { saved: saved };
+}
+
+/** ChatWork 取込のトリガーを登録する（1 時間おき） */
+function setupChatworkTrigger() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'importFromChatwork') ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger('importFromChatwork').timeBased().everyHours(1).create();
+  return 'ChatWork 取込トリガーを登録しました（1 時間おき）';
+}
+
+/** 設定が正しいか確かめる。ルームに上がっているファイル名を 10 件まで表示します */
+function testChatworkConnection() {
+  var cfg = chatworkConfig_();
+  if (!cfg.token || !cfg.roomId) return 'CHATWORK_TOKEN と CHATWORK_ROOM_ID を設定してください';
+
+  var files = chatworkFetch_('/rooms/' + cfg.roomId + '/files', cfg.token);
+  var names = files.slice(0, 10).map(function (f) {
+    return f.filename + (cfg.pattern.test(f.filename || '') ? '  ← 取込対象' : '');
+  });
+  var message = '接続できました。見えているファイル ' + files.length + ' 件:\n' + names.join('\n');
+  console.log(message);
+  return message;
+}
+
+// ==========================================================================
 // Build.gs
 // ==========================================================================
 
@@ -1437,7 +1569,8 @@ function setup() {
     if (t.getHandlerFunction() === 'runImport') ScriptApp.deleteTrigger(t);
   });
   ScriptApp.newTrigger('runImport').timeBased().everyMinutes(10).create();
-  if (gmailQuery_()) setupGmailTrigger();   // GMAIL_QUERY があれば Gmail 取込も登録する
+  if (gmailQuery_()) setupGmailTrigger();              // GMAIL_QUERY があれば Gmail 取込も登録
+  if (chatworkConfig_().token) setupChatworkTrigger();  // ChatWork の設定があれば同じく登録
 
   var intake = getIntakeFolder_();
   resolveFolder_(CONFIG.ARCHIVE_FOLDER_ID, intake, '処理済み');
@@ -1452,6 +1585,7 @@ function onOpen() {
     .createMenu('部門別原価')
     .addItem('いま取り込む', 'runImport')
     .addItem('Gmail から取り込む', 'importFromGmail')
+    .addItem('ChatWork から取り込む', 'importFromChatwork')
     .addItem('集計を作り直す', 'rebuildAll')
     .addItem('部門別集計を PDF 出力', 'exportSegmentPdfFromMenu')
     .addSeparator()

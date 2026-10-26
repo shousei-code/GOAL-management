@@ -52,7 +52,8 @@ function setup() {
     if (t.getHandlerFunction() === 'runImport') ScriptApp.deleteTrigger(t);
   });
   ScriptApp.newTrigger('runImport').timeBased().everyMinutes(10).create();
-  if (gmailQuery_()) setupGmailTrigger();   // GMAIL_QUERY があれば Gmail 取込も登録する
+  if (gmailQuery_()) setupGmailTrigger();              // GMAIL_QUERY があれば Gmail 取込も登録
+  if (chatworkConfig_().token) setupChatworkTrigger();  // ChatWork の設定があれば同じく登録
 
   var intake = getIntakeFolder_();
   resolveFolder_(CONFIG.ARCHIVE_FOLDER_ID, intake, '処理済み');
@@ -67,6 +68,7 @@ function onOpen() {
     .createMenu('部門別原価')
     .addItem('いま取り込む', 'runImport')
     .addItem('Gmail から取り込む', 'importFromGmail')
+    .addItem('ChatWork から取り込む', 'importFromChatwork')
     .addItem('集計を作り直す', 'rebuildAll')
     .addItem('部門別集計を PDF 出力', 'exportSegmentPdfFromMenu')
     .addSeparator()

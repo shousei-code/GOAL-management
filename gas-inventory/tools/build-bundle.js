@@ -13,7 +13,7 @@ const path = require('path');
 // 1 ファイルにまとめる以上は定義が先に来るように並べます）
 const ORDER = [
   'Config.gs', 'Utils.gs', 'Catalog.gs', 'Aggregate.gs', 'Matrix.gs',
-  'Sheets.gs', 'Parser.gs', 'Intake.gs', 'GmailIntake.gs',
+  'Sheets.gs', 'Parser.gs', 'Intake.gs', 'GmailIntake.gs', 'ChatworkIntake.gs',
   'Build.gs', 'Main.gs', 'WebApp.gs'
 ];
 
