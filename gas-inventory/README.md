@@ -112,12 +112,16 @@ A で運用を固めてから検討してください。ダウンロードフォ
 
 ## 5. セットアップ
 
+> **はじめて導入する場合は [`導入手順.md`](導入手順.md) を見てください。**
+> 画面の操作まで手順どおりに書いてあり、貼り付けるファイルは `dist/コード.gs` の 1 つだけです。
+
+
 ### Google 側
 
 1. スプレッドシートを新規作成（例：`部門別原価管理`）。
 2. ドライブに `マイドライブ/在庫管理/01_取込` を作成（`処理済み` と `エラー` は自動生成）。
-3. **拡張機能 > Apps Script** を開き、`src/` の `.gs` をすべて貼り付け
-   （`Config` `Utils` `Catalog` `Aggregate` `Sheets` `Parser` `Intake` `Build` `Main` `WebApp`）。
+3. **拡張機能 > Apps Script** を開き、`dist/コード.gs` を貼り付け（1 ファイルにまとめてあります）。
+   `node tools/build-bundle.js` で `src/` から作り直せます。
 4. Excel も取り込むなら、左メニューの **サービス** から **Drive API v3** を追加（識別子 `Drive`）。
 5. **プロジェクトの設定 > スクリプト プロパティ** に `INTAKE_FOLDER_ID`（取込フォルダの ID）を登録。
 6. 関数 `setup` を 1 回実行 → 権限を承認。シート作成・商品マスタ投入・10 分おきトリガー登録まで走ります。
@@ -133,6 +137,8 @@ A で運用を固めてから検討してください。ダウンロードフォ
   移動も自動にするなら `local/copy_to_drive.sh` を cron / タスクスケジューラへ。
 * 方式 B：ウェブアプリとしてデプロイ → `WEBAPP_TOKEN` を登録 →
   `python3 local/upload_watcher.py --watch` を常駐。ダウンロード即送信になります。
+* 方式 C：CSV がメールで届くなら、スクリプト プロパティ `GMAIL_QUERY` に Gmail の検索条件を入れるだけ。
+  30 分おきに添付を自動取込するので、**ダウンロード作業そのものが不要**になります（PC の電源も不要）。
 
 ---
 
@@ -166,15 +172,19 @@ gas-inventory/
 │   ├── Sheets.gs        シート定義と読み書き、商品マスタの原価上書き
 │   ├── Parser.gs        ファイル → 表 → 列解決（文字コード・年月の自動判定）
 │   ├── Intake.gs        Drive 監視と RAW シートへの取込（重複防止つき）
+│   ├── GmailIntake.gs   Gmail の添付 CSV を自動取込（方式 C）
 │   ├── Build.gs         RAW → 集計シートの作り直し、PDF 出力
 │   ├── Main.gs          トリガーとメニュー
 │   └── WebApp.gs        方式 B の受け口（doPost）
 ├── local/
 │   ├── copy_to_drive.sh 方式 A：ダウンロード → 同期フォルダへ移動
 │   └── upload_watcher.py 方式 B：ダウンロードフォルダ監視 → Web App へ送信
+├── dist/コード.gs       ★Apps Script に貼る 1 ファイル（src から自動生成）
+├── 導入手順.md          画面操作つきの導入ガイド
 ├── tools/
 │   ├── gas-env.js       GAS グローバルの最小スタブ（テストと集計の共通基盤）
-│   └── analyze.js       ローカル集計ツール
+│   ├── analyze.js       ローカル集計ツール
+│   └── build-bundle.js  src/*.gs を 1 ファイルにまとめる
 ├── sample/              動作確認用 CSV（個人情報を含まない匿名データ）
 └── test/run_tests.js    ロジックのテスト
 ```
