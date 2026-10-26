@@ -53,6 +53,7 @@ function buildOrderLines_(rows) {
     var o = orders[no];
     var seg = classifyOrder_(no, o.shipTo);
     if (seg.note) issues.push({ kind: '部門判定', orderNo: no, detail: seg.note });
+    var dept = seg.dept;
     if (o.itemCountConflict) {
       issues.push({ kind: '点数不一致', orderNo: no, detail: '同じ注文の行で商品点数が揃っていません' });
     }
@@ -102,7 +103,7 @@ function buildOrderLines_(rows) {
       }
       lines.push({
         orderNo: no,
-        segment: seg.segment,
+        segment: dept,
         partner: seg.partner,
         shipTo: o.shipTo,
         sku: sku,
@@ -138,7 +139,7 @@ function buildShipments_(rows) {
     }
     out.push({
       orderNo: no,
-      segment: seg.segment,
+      segment: seg.dept,
       partner: seg.partner,
       orderer: normalizeText_(r.orderer),
       shipTo: shipTo,

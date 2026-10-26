@@ -6,7 +6,7 @@
 
 const env = require('../tools/gas-env');
 env.installStubs();
-env.loadSources(['Config.gs', 'Utils.gs', 'Catalog.gs', 'Aggregate.gs', 'Parser.gs']);
+env.loadSources(['Config.gs', 'Utils.gs', 'Catalog.gs', 'Aggregate.gs', 'Matrix.gs', 'Parser.gs']);
 
 let pass = 0, fail = 0;
 function check(label, actual, expected) {
@@ -58,17 +58,23 @@ check('未知の商品は null', matchProduct_('謎の新商品'), null);
 
 // ---------------------------------------------------------------- 3. 部門判定
 section('部門判定');
-check('4桁は EC', classifyOrder_('1632', '山田 太郎').segment, SEGMENT.EC);
-check('5桁はカラープラス', classifyOrder_('16647', 'カラープラス東住吉店').segment, SEGMENT.BIJU);
+check('4桁は 004Vivate', classifyOrder_('1632', '山田 太郎').dept, DEPT.VIVATE);
+check('5桁は 008BIJU', classifyOrder_('16647', 'カラープラス東住吉店').dept, DEPT.BIJU);
+check('5桁でも旗の台は 006', classifyOrder_('16871', 'カラープラス旗の台店').dept, DEPT.CP_HATA);
+check('5桁でも高田は 007', classifyOrder_('16879', 'カラープラスそよら横浜高田店').dept, DEPT.CP_TAKA);
 check('5桁でも送付先が店舗名でなければ印をつける',
   classifyOrder_('11111', '木田昌吾').note !== '', true);
-check('keep はサロン', classifyOrder_('keep20260924', 'Keep HAIR DESIGN').partner, 'KEEP HAIR DESIGN');
-check('three はサロン', classifyOrder_('three-20', 'THREE by KEEP').partner, 'THREE by KEEP');
-check('sense はサロン', classifyOrder_('sense20260906', 'SENSE beauty salon').partner, 'SENSE beauty salon');
-check('未登録サロンもサロン部門に入れて印をつける',
-  classifyOrder_('koujitsu', '株式会社koujitsu').segment, SEGMENT.SALON);
-check('未登録サロンには注意書きがつく',
-  classifyOrder_('koujitsu', '株式会社koujitsu').note !== '', true);
+check('keep は 001KEEP', classifyOrder_('keep20260924', 'Keep HAIR DESIGN').dept, DEPT.KEEP);
+check('three は 002THREE', classifyOrder_('three-20', 'THREE by KEEP').dept, DEPT.THREE);
+check('sense は 003SENSE', classifyOrder_('sense20260906', 'SENSE beauty salon').dept, DEPT.SENSE);
+check('未登録の取引先は 005AGT', classifyOrder_('koujitsu', '株式会社koujitsu').dept, DEPT.AGT);
+check('005AGT には注意書きがつく', classifyOrder_('koujitsu', '株式会社koujitsu').note !== '', true);
+check('判定できなければ 000共通', classifyOrder_('', '').dept, DEPT.COMMON);
+
+section('年月の和暦表記');
+check('2026-09 は令和8年9月', toWareki_('2026-09'), '令和8年9月');
+check('2019-05 は令和元年5月', toWareki_('2019-05'), '令和元年5月');
+check('2027-01 は令和9年1月', toWareki_('2027-01'), '令和9年1月');
 
 // ------------------------------------------------------- 4. 送料の列入れ替わり
 section('送料 CSV の列ズレ補正');
@@ -94,7 +100,7 @@ const single = buildOrderLines_([
   { orderNo: '16647', productName: 'ビバテ ビジュ システム1', itemCount: 5, shipTo: 'カラープラス東住吉店' }
 ]);
 check('1行だけなら合計点数がそのまま数量', single.lines[0].qty, 5);
-check('原価は 2,000 x 5', single.lines[0].cost, 10000);
+check('原価は 2,480 x 5', single.lines[0].cost, 12400);
 
 // 割り切れる BtoB：18 点 ÷ 商品 3 種類 -> 各 6 個
 const divisible = buildOrderLines_([
@@ -105,7 +111,7 @@ const divisible = buildOrderLines_([
   { orderNo: 'koujitsu', productName: 'パンフレット', itemCount: 18, shipTo: '株式会社koujitsu' }
 ]);
 check('販促物を除いた3商品に等分', divisible.lines.map((l) => l.qty), [6, 6, 6]);
-check('原価合計', divisible.lines.reduce((s, l) => s + l.cost, 0), 6 * 1500 + 6 * 900 + 6 * 1560);
+check('原価合計', divisible.lines.reduce((s, l) => s + l.cost, 0), 6 * 1570 + 6 * 980 + 6 * 1630);
 
 // 割り切れない：16 点 ÷ 商品 3 種類 -> 要確認
 const indivisible = buildOrderLines_([
@@ -116,8 +122,8 @@ const indivisible = buildOrderLines_([
 check('割り切れない注文は要確認になる', indivisible.lines[0].fixed, '要確認');
 check('要確認の理由が残る',
   indivisible.issues.some((i) => i.kind === '数量推定不可'), true);
-check('原価未登録も記録される',
-  indivisible.issues.some((i) => i.kind === '原価未登録'), true);
+check('原価はすべて登録済み（未登録は出ない）',
+  indivisible.issues.some((i) => i.kind === '原価未登録'), false);
 
 // 同じ注文に同じ商品が 2 行
 const dup = buildOrderLines_([
@@ -146,14 +152,14 @@ const result = aggregate_(
 const bySeg = {};
 result.segments.forEach((s) => { bySeg[s.segment] = s; });
 
-check('EC の原価', bySeg[SEGMENT.EC].cost, 5000);
-check('EC の送料', bySeg[SEGMENT.EC].freight, 670);
-check('カラープラスの原価', bySeg[SEGMENT.BIJU].cost, 10000);
-check('カラープラスの送料', bySeg[SEGMENT.BIJU].freight, 720);
-check('サロンの数量（10点を2商品で等分）', bySeg[SEGMENT.SALON].qty, 10);
-check('サロンの原価', bySeg[SEGMENT.SALON].cost, 5 * 2500 + 5 * 2500);
-check('サロンの送料は入れ替わりを補正して 770', bySeg[SEGMENT.SALON].freight, 770);
-check('部門 × 商品の件数（EC2 + カラープラス1 + サロン2）', result.products.length, 5);
+check('004Vivate の原価', bySeg[DEPT.VIVATE].cost, 5000);
+check('004Vivate の送料', bySeg[DEPT.VIVATE].freight, 670);
+check('008BIJU の原価', bySeg[DEPT.BIJU].cost, 2480 * 5);
+check('008BIJU の送料', bySeg[DEPT.BIJU].freight, 720);
+check('001KEEP の数量（10点を2商品で等分）', bySeg[DEPT.KEEP].qty, 10);
+check('001KEEP の原価', bySeg[DEPT.KEEP].cost, 5 * 2500 + 5 * 2500);
+check('001KEEP の送料は入れ替わりを補正して 770', bySeg[DEPT.KEEP].freight, 770);
+check('部門 × 商品の件数（Vivate2 + BIJU1 + KEEP2）', result.products.length, 5);
 check('突合エラーは無し',
   result.issues.filter((i) => i.kind === '送料なし' || i.kind === '明細なし').length, 0);
 
@@ -164,6 +170,22 @@ const mismatch = aggregate_(
 );
 check('明細にあって送料に無い', mismatch.issues.some((i) => i.kind === '送料なし' && i.orderNo === '9999'), true);
 check('送料にあって明細に無い', mismatch.issues.some((i) => i.kind === '明細なし' && i.orderNo === '8888'), true);
+
+// ------------------------------------------------------- 7. 月次マトリクス
+section('月次マトリクス');
+const matrix = buildMonthlyMatrix_('2026-09', result);
+check('タイトルに和暦が入る', String(matrix[0][0]), '令和8年9月　部門別 原価・送料');
+check('見出し行は部門コード', matrix[3].slice(1, DEPARTMENTS.length + 1), DEPARTMENTS);
+check('見出し行の最後は 計', matrix[3][DEPARTMENTS.length + 1], '計');
+check('すべての行の列数がそろう',
+  matrix.every((r) => r.length === DEPARTMENTS.length + 2), true);
+
+const findRow = (label) => matrix.find((r) => String(r[0]) === label);
+const total = (label) => findRow(label)[DEPARTMENTS.length + 1];
+check('原価 計 の合計', total('原価 計'), 5000 + 2480 * 5 + 25000);
+check('送料 の合計', total('送料'), 670 + 720 + 770);
+check('原価＋送料 の合計', total('原価＋送料'), 5000 + 2480 * 5 + 25000 + 670 + 720 + 770);
+check('注文件数の合計', total('注文件数'), 3);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

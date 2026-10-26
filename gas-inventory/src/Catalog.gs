@@ -1,8 +1,21 @@
 /**
- * 商品マスタ（原価）と部門（セグメント）の判定ルール。
+ * 商品マスタ（原価）と部門の判定ルール。
  *
- * 原価の出典：スプレッドシート「ショウセイ 原価Viváte H(ビバテ) / Viváte BIJU System」の
- * 「仕入れ価格（税別）」列。金額を変えるときはここだけ直せば全体に反映されます。
+ * 原価の出典：スプレッドシート「その他 月次棚卸シート」の「仕入れ単価（税抜）」列。
+ * 棚卸の在庫評価に使われている実際の仕入単価なので、会計の数字と揃います。
+ *
+ * ※「ショウセイ 原価Viváte H / Viváte BIJU System」の【仕入れ価格】欄とは
+ *   一部の商品で金額が違います（下の表の「原価マスタ」欄）。あちらは数量を
+ *   まとめたときの目標単価で、棚卸シートの方が実際の仕入単価です。
+ *   どちらを使うかは スプレッドシートの『商品マスタ』シートで切り替えられます。
+ *
+ *     商品                         棚卸シート   原価マスタ
+ *     ビジュ システム 1〜4           2,480       2,000
+ *     リディームシャンプー 300ml      1,570       1,500
+ *     リワードトリートメント 300ml    1,630       1,560
+ *     ビジュケアミルク 100ml          980         900
+ *     詰替 1000ml（SP/TM）           2,500       2,500（一致）
+ *     お試し 100ml（SP/TM）           550         550（一致）
  */
 
 /** 原価未設定を表す。集計時に「要確認」へ出ます */
@@ -24,14 +37,14 @@ var PRODUCT_RULES = [
   { re: /セット/, not: /コルセット/, sku: 'BUNDLE', name: 'セット商品（親行）', type: 'BUNDLE', cost: 0 },
 
   // --- Viváte BIJU System（美寿システム 1000ml / 仕入 2,000円） ---
-  { re: /ビジュ\s*システム\s*[1１]/, sku: 'BIJU-1', name: 'ビバテ ビジュ システム1', type: 'ITEM', cost: 2000 },
-  { re: /ビジュ\s*システム\s*[2２]/, sku: 'BIJU-2', name: 'ビバテ ビジュ システム2', type: 'ITEM', cost: 2000 },
-  { re: /ビジュ\s*システム\s*[3３]/, sku: 'BIJU-3', name: 'ビバテ ビジュ システム3', type: 'ITEM', cost: 2000 },
-  { re: /ビジュ\s*システム\s*[4４]/, sku: 'BIJU-4', name: 'ビバテ ビジュ システム4', type: 'ITEM', cost: 2000 },
+  { re: /ビジュ\s*システム\s*[1１]/, sku: 'BIJU-1', name: 'ビバテ ビジュ システム1', type: 'ITEM', cost: 2480 },
+  { re: /ビジュ\s*システム\s*[2２]/, sku: 'BIJU-2', name: 'ビバテ ビジュ システム2', type: 'ITEM', cost: 2480 },
+  { re: /ビジュ\s*システム\s*[3３]/, sku: 'BIJU-3', name: 'ビバテ ビジュ システム3', type: 'ITEM', cost: 2480 },
+  { re: /ビジュ\s*システム\s*[4４]/, sku: 'BIJU-4', name: 'ビバテ ビジュ システム4', type: 'ITEM', cost: 2480 },
 
   // --- 自由ヶ丘ライン（700ml）※原価未登録 ---
-  { re: /自由ヶ丘.*シャンプー/,     sku: 'JIYU-SP-700', name: '自由ヶ丘シャンプーリフィル 700ml',     type: 'ITEM', cost: COST_UNKNOWN },
-  { re: /自由ヶ丘.*トリートメント/, sku: 'JIYU-TM-700', name: '自由ヶ丘トリートメントリフィル 700ml', type: 'ITEM', cost: COST_UNKNOWN },
+  { re: /自由[ヶが]丘.*シャンプー/,     sku: 'JIYU-SP-700', name: '自由が丘シャンプー レフィル 700ml',     type: 'ITEM', cost: 1760 },
+  { re: /自由[ヶが]丘.*トリートメント/, sku: 'JIYU-TM-700', name: '自由が丘トリートメント レフィル 700ml', type: 'ITEM', cost: 1779 },
 
   // --- 100ml（お試し／サンプル）※300ml より先に判定する ---
   { re: /シャンプー\s*100\s*ml/i,     sku: 'SP-100',  name: 'ビバテ シャンプー 100ml',     type: 'ITEM', cost: 550 },
@@ -42,15 +55,15 @@ var PRODUCT_RULES = [
   { re: /リワードトリートメント.*詰替|詰替.*リワードトリートメント/, sku: 'TM-1000', name: 'ビバテ リワードトリートメント 詰替用 1000ml', type: 'ITEM', cost: 2500 },
 
   // --- 300ml（仕入 1,500 / 1,560円） ---
-  { re: /リディームシャンプー/,     sku: 'SP-300', name: 'ビバテ リディームシャンプー 300ml',     type: 'ITEM', cost: 1500 },
-  { re: /リワードトリートメント/,   sku: 'TM-300', name: 'ビバテ リワードトリートメント 300ml',   type: 'ITEM', cost: 1560 },
+  { re: /リディームシャンプー/,     sku: 'SP-300', name: 'ビバテ リディームシャンプー 300ml',     type: 'ITEM', cost: 1570 },
+  { re: /リワードトリートメント/,   sku: 'TM-300', name: 'ビバテ リワードトリートメント 300ml',   type: 'ITEM', cost: 1630 },
 
   // --- ビジュケアミルク（アウトバス 100ml / 仕入 900円） ---
-  { re: /ビジュケア\s*ミルク|BIJU\s*CARE\s*MILK/i, sku: 'MILK-100', name: 'ビバテ ビジュケアミルク 100ml', type: 'ITEM', cost: 900 },
+  { re: /ビジュケア\s*ミルク|BIJU\s*CARE\s*MILK/i, sku: 'MILK-100', name: 'ビバテ ビジュケアミルク 100ml', type: 'ITEM', cost: 980 },
 
   // --- 他社・仕入商品 ※原価未登録 ---
-  { re: /スカルプブラシ|シャンプーソムリエ/, sku: 'BRUSH',     name: 'シャンプーソムリエ スカルプブラシ', type: 'ITEM', cost: COST_UNKNOWN },
-  { re: /ハリトス|HARITHOTH/i,               sku: 'HARITHOTH', name: 'ハリトス ファンデーション',         type: 'ITEM', cost: COST_UNKNOWN }
+  { re: /スカルプブラシ|シャンプーソムリエ/, sku: 'BRUSH',     name: 'シャンプーソムリエ スカルプブラシ', type: 'ITEM', cost: 3934 },
+  { re: /ハリトス|HARITHOTH/i,               sku: 'HARITHOTH', name: 'ハリトス ファンデーション',         type: 'ITEM', cost: 6000 }
 ];
 
 /** 商品名から商品マスタの 1 件を引く。該当なしは null */
@@ -69,49 +82,103 @@ function matchProduct_(rawName) {
 // 部門（セグメント）判定
 // ---------------------------------------------------------------------------
 
-var SEGMENT = {
-  EC:     'Vivate EC（BtoC）',
-  BIJU:   'カラープラス（美寿/BIJU・BtoB）',
-  SALON:  'サロン発注',
-  UNKNOWN: '要確認'
+/**
+ * 部門コード。会計の「部門別 PL 総括表」と同じ並び・同じ表記にそろえています。
+ * 列の順番もこの配列の順になります。
+ */
+var DEPARTMENTS = [
+  '000共通',
+  '001KEEP',
+  '002THREE',
+  '003SENSE',
+  '004Vivate',
+  '005AGT',
+  '006CP旗の台',
+  '007CP高田',
+  '008BIJU'
+];
+
+var DEPT = {
+  COMMON:  '000共通',
+  KEEP:    '001KEEP',
+  THREE:   '002THREE',
+  SENSE:   '003SENSE',
+  VIVATE:  '004Vivate',
+  AGT:     '005AGT',
+  CP_HATA: '006CP旗の台',
+  CP_TAKA: '007CP高田',
+  BIJU:    '008BIJU'
 };
 
-/** 注文番号に含まれる取引先名 → サロン名 */
+/** 注文番号に含まれる店舗名 -> 部門 */
 var SALON_RULES = [
-  { re: /keep|キープ/i,   name: 'KEEP HAIR DESIGN' },
-  { re: /three|スリー/i,  name: 'THREE by KEEP' },
-  { re: /sense|センス/i,  name: 'SENSE beauty salon' }
+  { re: /keep|キープ/i,  dept: DEPT.KEEP,  name: 'KEEP HAIR DESIGN' },
+  { re: /three|スリー/i, dept: DEPT.THREE, name: 'THREE by KEEP' },
+  { re: /sense|センス/i, dept: DEPT.SENSE, name: 'SENSE beauty salon' }
+];
+
+/**
+ * 5 桁の注文番号（カラープラス向け）のうち、自社サロン宛だけを分ける。
+ * 006CP旗の台・007CP高田は自社店舗なので、卸である 008BIJU とは別部門になります。
+ */
+var CP_OWN_STORES = [
+  { re: /旗の台/, dept: DEPT.CP_HATA },
+  { re: /高田/,   dept: DEPT.CP_TAKA }
 ];
 
 /**
  * 注文番号（＋送付先名）から部門を判定する。
- * @return {{segment: string, partner: string, note: string}}
+ * @return {{dept: string, partner: string, note: string}}
  */
 function classifyOrder_(orderNo, shipTo) {
   var no = normalizeText_(orderNo);
   var to = normalizeText_(shipTo);
 
-  // サロン発注：注文番号に店舗名が入っている
+  // 1. 注文番号に自社サロン名が入っているもの
   for (var i = 0; i < SALON_RULES.length; i++) {
     if (SALON_RULES[i].re.test(no)) {
-      return { segment: SEGMENT.SALON, partner: SALON_RULES[i].name, note: '' };
+      return { dept: SALON_RULES[i].dept, partner: SALON_RULES[i].name, note: '' };
     }
   }
 
-  if (/^\d{4}$/.test(no)) {
-    return { segment: SEGMENT.EC, partner: to, note: '' };
-  }
-
+  // 2. 5 桁＝カラープラス向け。自社店舗宛は 006 / 007 に振り分ける
   if (/^\d{5}$/.test(no)) {
-    // 5 桁はカラープラス。送付先が店舗名でなければ要確認として印をつける
+    for (var j = 0; j < CP_OWN_STORES.length; j++) {
+      if (CP_OWN_STORES[j].re.test(to)) {
+        return { dept: CP_OWN_STORES[j].dept, partner: to, note: '' };
+      }
+    }
     var note = /カラープラス/.test(to) ? '' : '5桁だが送付先が「カラープラス」ではありません';
-    return { segment: SEGMENT.BIJU, partner: to, note: note };
+    return { dept: DEPT.BIJU, partner: to, note: note };
   }
 
-  // 数字でない注文番号＝店舗名が入った発注。既知のサロン名に当たらないものもここ
+  // 3. 4 桁＝Vivate の EC（BtoC）
+  if (/^\d{4}$/.test(no)) {
+    return { dept: DEPT.VIVATE, partner: to, note: '' };
+  }
+
+  // 4. 数字でない注文番号＝取引先名が入った発注。代理店として 005AGT に入れる
   if (no !== '' && !/^\d+$/.test(no)) {
-    return { segment: SEGMENT.SALON, partner: to || no, note: '未登録のサロン名です（部門の割り当てを確認してください）' };
+    return {
+      dept: DEPT.AGT, partner: to || no,
+      note: '未登録の取引先です。005AGT に入れています（部門の割り当てを確認してください）'
+    };
   }
 
-  return { segment: SEGMENT.UNKNOWN, partner: to, note: '注文番号の形式から部門を判定できません' };
+  return { dept: DEPT.COMMON, partner: to, note: '注文番号の形式から部門を判定できません' };
+}
+
+// ---------------------------------------------------------------------------
+// 年月の表記
+// ---------------------------------------------------------------------------
+
+/** 'yyyy-MM' -> '令和8年9月'（令和元年 = 2019年） */
+function toWareki_(ym) {
+  var m = normalizeText_(ym).match(/^(\d{4})-(\d{2})$/);
+  if (!m) return normalizeText_(ym);
+  var year = parseInt(m[1], 10);
+  var month = parseInt(m[2], 10);
+  if (year < 2019) return year + '年' + month + '月';
+  var reiwa = year - 2018;
+  return '令和' + (reiwa === 1 ? '元' : reiwa) + '年' + month + '月';
 }

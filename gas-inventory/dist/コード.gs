@@ -5,7 +5,7 @@
  * 直接編集せず、src/ を直してから次のコマンドで作り直してください。
  *   node tools/build-bundle.js
  *
- * 生成日時: 2026-10-26T04:17:47.012Z
+ * 生成日時: 2026-10-26T04:36:46.317Z
  */
 
 // ==========================================================================
@@ -172,10 +172,23 @@ function round_(n, digits) {
 // ==========================================================================
 
 /**
- * 商品マスタ（原価）と部門（セグメント）の判定ルール。
+ * 商品マスタ（原価）と部門の判定ルール。
  *
- * 原価の出典：スプレッドシート「ショウセイ 原価Viváte H(ビバテ) / Viváte BIJU System」の
- * 「仕入れ価格（税別）」列。金額を変えるときはここだけ直せば全体に反映されます。
+ * 原価の出典：スプレッドシート「その他 月次棚卸シート」の「仕入れ単価（税抜）」列。
+ * 棚卸の在庫評価に使われている実際の仕入単価なので、会計の数字と揃います。
+ *
+ * ※「ショウセイ 原価Viváte H / Viváte BIJU System」の【仕入れ価格】欄とは
+ *   一部の商品で金額が違います（下の表の「原価マスタ」欄）。あちらは数量を
+ *   まとめたときの目標単価で、棚卸シートの方が実際の仕入単価です。
+ *   どちらを使うかは スプレッドシートの『商品マスタ』シートで切り替えられます。
+ *
+ *     商品                         棚卸シート   原価マスタ
+ *     ビジュ システム 1〜4           2,480       2,000
+ *     リディームシャンプー 300ml      1,570       1,500
+ *     リワードトリートメント 300ml    1,630       1,560
+ *     ビジュケアミルク 100ml          980         900
+ *     詰替 1000ml（SP/TM）           2,500       2,500（一致）
+ *     お試し 100ml（SP/TM）           550         550（一致）
  */
 
 /** 原価未設定を表す。集計時に「要確認」へ出ます */
@@ -197,14 +210,14 @@ var PRODUCT_RULES = [
   { re: /セット/, not: /コルセット/, sku: 'BUNDLE', name: 'セット商品（親行）', type: 'BUNDLE', cost: 0 },
 
   // --- Viváte BIJU System（美寿システム 1000ml / 仕入 2,000円） ---
-  { re: /ビジュ\s*システム\s*[1１]/, sku: 'BIJU-1', name: 'ビバテ ビジュ システム1', type: 'ITEM', cost: 2000 },
-  { re: /ビジュ\s*システム\s*[2２]/, sku: 'BIJU-2', name: 'ビバテ ビジュ システム2', type: 'ITEM', cost: 2000 },
-  { re: /ビジュ\s*システム\s*[3３]/, sku: 'BIJU-3', name: 'ビバテ ビジュ システム3', type: 'ITEM', cost: 2000 },
-  { re: /ビジュ\s*システム\s*[4４]/, sku: 'BIJU-4', name: 'ビバテ ビジュ システム4', type: 'ITEM', cost: 2000 },
+  { re: /ビジュ\s*システム\s*[1１]/, sku: 'BIJU-1', name: 'ビバテ ビジュ システム1', type: 'ITEM', cost: 2480 },
+  { re: /ビジュ\s*システム\s*[2２]/, sku: 'BIJU-2', name: 'ビバテ ビジュ システム2', type: 'ITEM', cost: 2480 },
+  { re: /ビジュ\s*システム\s*[3３]/, sku: 'BIJU-3', name: 'ビバテ ビジュ システム3', type: 'ITEM', cost: 2480 },
+  { re: /ビジュ\s*システム\s*[4４]/, sku: 'BIJU-4', name: 'ビバテ ビジュ システム4', type: 'ITEM', cost: 2480 },
 
   // --- 自由ヶ丘ライン（700ml）※原価未登録 ---
-  { re: /自由ヶ丘.*シャンプー/,     sku: 'JIYU-SP-700', name: '自由ヶ丘シャンプーリフィル 700ml',     type: 'ITEM', cost: COST_UNKNOWN },
-  { re: /自由ヶ丘.*トリートメント/, sku: 'JIYU-TM-700', name: '自由ヶ丘トリートメントリフィル 700ml', type: 'ITEM', cost: COST_UNKNOWN },
+  { re: /自由[ヶが]丘.*シャンプー/,     sku: 'JIYU-SP-700', name: '自由が丘シャンプー レフィル 700ml',     type: 'ITEM', cost: 1760 },
+  { re: /自由[ヶが]丘.*トリートメント/, sku: 'JIYU-TM-700', name: '自由が丘トリートメント レフィル 700ml', type: 'ITEM', cost: 1779 },
 
   // --- 100ml（お試し／サンプル）※300ml より先に判定する ---
   { re: /シャンプー\s*100\s*ml/i,     sku: 'SP-100',  name: 'ビバテ シャンプー 100ml',     type: 'ITEM', cost: 550 },
@@ -215,15 +228,15 @@ var PRODUCT_RULES = [
   { re: /リワードトリートメント.*詰替|詰替.*リワードトリートメント/, sku: 'TM-1000', name: 'ビバテ リワードトリートメント 詰替用 1000ml', type: 'ITEM', cost: 2500 },
 
   // --- 300ml（仕入 1,500 / 1,560円） ---
-  { re: /リディームシャンプー/,     sku: 'SP-300', name: 'ビバテ リディームシャンプー 300ml',     type: 'ITEM', cost: 1500 },
-  { re: /リワードトリートメント/,   sku: 'TM-300', name: 'ビバテ リワードトリートメント 300ml',   type: 'ITEM', cost: 1560 },
+  { re: /リディームシャンプー/,     sku: 'SP-300', name: 'ビバテ リディームシャンプー 300ml',     type: 'ITEM', cost: 1570 },
+  { re: /リワードトリートメント/,   sku: 'TM-300', name: 'ビバテ リワードトリートメント 300ml',   type: 'ITEM', cost: 1630 },
 
   // --- ビジュケアミルク（アウトバス 100ml / 仕入 900円） ---
-  { re: /ビジュケア\s*ミルク|BIJU\s*CARE\s*MILK/i, sku: 'MILK-100', name: 'ビバテ ビジュケアミルク 100ml', type: 'ITEM', cost: 900 },
+  { re: /ビジュケア\s*ミルク|BIJU\s*CARE\s*MILK/i, sku: 'MILK-100', name: 'ビバテ ビジュケアミルク 100ml', type: 'ITEM', cost: 980 },
 
   // --- 他社・仕入商品 ※原価未登録 ---
-  { re: /スカルプブラシ|シャンプーソムリエ/, sku: 'BRUSH',     name: 'シャンプーソムリエ スカルプブラシ', type: 'ITEM', cost: COST_UNKNOWN },
-  { re: /ハリトス|HARITHOTH/i,               sku: 'HARITHOTH', name: 'ハリトス ファンデーション',         type: 'ITEM', cost: COST_UNKNOWN }
+  { re: /スカルプブラシ|シャンプーソムリエ/, sku: 'BRUSH',     name: 'シャンプーソムリエ スカルプブラシ', type: 'ITEM', cost: 3934 },
+  { re: /ハリトス|HARITHOTH/i,               sku: 'HARITHOTH', name: 'ハリトス ファンデーション',         type: 'ITEM', cost: 6000 }
 ];
 
 /** 商品名から商品マスタの 1 件を引く。該当なしは null */
@@ -242,51 +255,105 @@ function matchProduct_(rawName) {
 // 部門（セグメント）判定
 // ---------------------------------------------------------------------------
 
-var SEGMENT = {
-  EC:     'Vivate EC（BtoC）',
-  BIJU:   'カラープラス（美寿/BIJU・BtoB）',
-  SALON:  'サロン発注',
-  UNKNOWN: '要確認'
+/**
+ * 部門コード。会計の「部門別 PL 総括表」と同じ並び・同じ表記にそろえています。
+ * 列の順番もこの配列の順になります。
+ */
+var DEPARTMENTS = [
+  '000共通',
+  '001KEEP',
+  '002THREE',
+  '003SENSE',
+  '004Vivate',
+  '005AGT',
+  '006CP旗の台',
+  '007CP高田',
+  '008BIJU'
+];
+
+var DEPT = {
+  COMMON:  '000共通',
+  KEEP:    '001KEEP',
+  THREE:   '002THREE',
+  SENSE:   '003SENSE',
+  VIVATE:  '004Vivate',
+  AGT:     '005AGT',
+  CP_HATA: '006CP旗の台',
+  CP_TAKA: '007CP高田',
+  BIJU:    '008BIJU'
 };
 
-/** 注文番号に含まれる取引先名 → サロン名 */
+/** 注文番号に含まれる店舗名 -> 部門 */
 var SALON_RULES = [
-  { re: /keep|キープ/i,   name: 'KEEP HAIR DESIGN' },
-  { re: /three|スリー/i,  name: 'THREE by KEEP' },
-  { re: /sense|センス/i,  name: 'SENSE beauty salon' }
+  { re: /keep|キープ/i,  dept: DEPT.KEEP,  name: 'KEEP HAIR DESIGN' },
+  { re: /three|スリー/i, dept: DEPT.THREE, name: 'THREE by KEEP' },
+  { re: /sense|センス/i, dept: DEPT.SENSE, name: 'SENSE beauty salon' }
+];
+
+/**
+ * 5 桁の注文番号（カラープラス向け）のうち、自社サロン宛だけを分ける。
+ * 006CP旗の台・007CP高田は自社店舗なので、卸である 008BIJU とは別部門になります。
+ */
+var CP_OWN_STORES = [
+  { re: /旗の台/, dept: DEPT.CP_HATA },
+  { re: /高田/,   dept: DEPT.CP_TAKA }
 ];
 
 /**
  * 注文番号（＋送付先名）から部門を判定する。
- * @return {{segment: string, partner: string, note: string}}
+ * @return {{dept: string, partner: string, note: string}}
  */
 function classifyOrder_(orderNo, shipTo) {
   var no = normalizeText_(orderNo);
   var to = normalizeText_(shipTo);
 
-  // サロン発注：注文番号に店舗名が入っている
+  // 1. 注文番号に自社サロン名が入っているもの
   for (var i = 0; i < SALON_RULES.length; i++) {
     if (SALON_RULES[i].re.test(no)) {
-      return { segment: SEGMENT.SALON, partner: SALON_RULES[i].name, note: '' };
+      return { dept: SALON_RULES[i].dept, partner: SALON_RULES[i].name, note: '' };
     }
   }
 
-  if (/^\d{4}$/.test(no)) {
-    return { segment: SEGMENT.EC, partner: to, note: '' };
-  }
-
+  // 2. 5 桁＝カラープラス向け。自社店舗宛は 006 / 007 に振り分ける
   if (/^\d{5}$/.test(no)) {
-    // 5 桁はカラープラス。送付先が店舗名でなければ要確認として印をつける
+    for (var j = 0; j < CP_OWN_STORES.length; j++) {
+      if (CP_OWN_STORES[j].re.test(to)) {
+        return { dept: CP_OWN_STORES[j].dept, partner: to, note: '' };
+      }
+    }
     var note = /カラープラス/.test(to) ? '' : '5桁だが送付先が「カラープラス」ではありません';
-    return { segment: SEGMENT.BIJU, partner: to, note: note };
+    return { dept: DEPT.BIJU, partner: to, note: note };
   }
 
-  // 数字でない注文番号＝店舗名が入った発注。既知のサロン名に当たらないものもここ
+  // 3. 4 桁＝Vivate の EC（BtoC）
+  if (/^\d{4}$/.test(no)) {
+    return { dept: DEPT.VIVATE, partner: to, note: '' };
+  }
+
+  // 4. 数字でない注文番号＝取引先名が入った発注。代理店として 005AGT に入れる
   if (no !== '' && !/^\d+$/.test(no)) {
-    return { segment: SEGMENT.SALON, partner: to || no, note: '未登録のサロン名です（部門の割り当てを確認してください）' };
+    return {
+      dept: DEPT.AGT, partner: to || no,
+      note: '未登録の取引先です。005AGT に入れています（部門の割り当てを確認してください）'
+    };
   }
 
-  return { segment: SEGMENT.UNKNOWN, partner: to, note: '注文番号の形式から部門を判定できません' };
+  return { dept: DEPT.COMMON, partner: to, note: '注文番号の形式から部門を判定できません' };
+}
+
+// ---------------------------------------------------------------------------
+// 年月の表記
+// ---------------------------------------------------------------------------
+
+/** 'yyyy-MM' -> '令和8年9月'（令和元年 = 2019年） */
+function toWareki_(ym) {
+  var m = normalizeText_(ym).match(/^(\d{4})-(\d{2})$/);
+  if (!m) return normalizeText_(ym);
+  var year = parseInt(m[1], 10);
+  var month = parseInt(m[2], 10);
+  if (year < 2019) return year + '年' + month + '月';
+  var reiwa = year - 2018;
+  return '令和' + (reiwa === 1 ? '元' : reiwa) + '年' + month + '月';
 }
 
 // ==========================================================================
@@ -348,6 +415,7 @@ function buildOrderLines_(rows) {
     var o = orders[no];
     var seg = classifyOrder_(no, o.shipTo);
     if (seg.note) issues.push({ kind: '部門判定', orderNo: no, detail: seg.note });
+    var dept = seg.dept;
     if (o.itemCountConflict) {
       issues.push({ kind: '点数不一致', orderNo: no, detail: '同じ注文の行で商品点数が揃っていません' });
     }
@@ -397,7 +465,7 @@ function buildOrderLines_(rows) {
       }
       lines.push({
         orderNo: no,
-        segment: seg.segment,
+        segment: dept,
         partner: seg.partner,
         shipTo: o.shipTo,
         sku: sku,
@@ -433,7 +501,7 @@ function buildShipments_(rows) {
     }
     out.push({
       orderNo: no,
-      segment: seg.segment,
+      segment: seg.dept,
       partner: seg.partner,
       orderer: normalizeText_(r.orderer),
       shipTo: shipTo,
@@ -554,6 +622,124 @@ function aggregate_(detailRows, shipRows) {
     partners: partners,
     issues: issues
   };
+}
+
+// ==========================================================================
+// Matrix.gs
+// ==========================================================================
+
+/**
+ * 月ごとの「部門が列」のクロス集計表を組み立てる。
+ * 会計の部門別 PL 総括表と同じ並びにそろえてあるので、そのまま見比べられます。
+ */
+
+/**
+ * @param {string} ym 'yyyy-MM'
+ * @param {Object} result aggregate_() の戻り値
+ * @return {Array<Array>} そのままシートに貼れる二次元配列
+ */
+function buildMonthlyMatrix_(ym, result) {
+  var depts = DEPARTMENTS;
+  var col = {};
+  depts.forEach(function (d, i) { col[d] = i; });
+
+  var zeros = function () { return depts.map(function () { return 0; }); };
+  var sum = function (arr) { return arr.reduce(function (a, b) { return a + b; }, 0); };
+
+  // --- 商品 × 部門 の 原価 / 数量 ---
+  var products = {};
+  var productOrder = [];
+  var unknownCost = {};
+
+  result.products.forEach(function (p) {
+    if (!products[p.sku]) {
+      products[p.sku] = { name: p.productName, unitCost: p.unitCost, cost: zeros(), qty: zeros() };
+      productOrder.push(p.sku);
+    }
+    var i = col[p.segment];
+    if (i === undefined) return;
+    products[p.sku].qty[i] = round_(products[p.sku].qty[i] + p.qty, 4);
+    if (p.unknown) unknownCost[p.sku] = true;
+    else products[p.sku].cost[i] = round_(products[p.sku].cost[i] + p.cost);
+  });
+
+  // 原価の大きい商品から並べる
+  productOrder.sort(function (a, b) { return sum(products[b].cost) - sum(products[a].cost); });
+
+  // --- 部門ごとの 送料 / 注文件数 / 口数 ---
+  var freight = zeros(), orders = zeros(), packages = zeros();
+  result.segments.forEach(function (s) {
+    var i = col[s.segment];
+    if (i === undefined) return;
+    freight[i] = round_(freight[i] + s.freight);
+    orders[i] += s.orders;
+    packages[i] += s.packages;
+  });
+
+  // --- 表の組み立て ---
+  var rows = [];
+  var push = function (label, values) {
+    rows.push([label].concat(values).concat([round_(sum(values), 4)]));
+  };
+  var blank = function () { rows.push(['']); };
+
+  rows.push([toWareki_(ym) + '　部門別 原価・送料']);
+  rows.push(['対象年月: ' + ym + '　/　作成: ' + nowStr_()]);
+  blank();
+
+  rows.push([''].concat(depts).concat(['計']));
+
+  rows.push(['▼ 原価（税別）']);
+  var costTotal = zeros();
+  productOrder.forEach(function (sku) {
+    var p = products[sku];
+    if (sum(p.cost) === 0 && !unknownCost[sku]) return;
+    push('　' + p.name + (unknownCost[sku] ? '（原価未登録）' : ''), p.cost);
+    p.cost.forEach(function (v, i) { costTotal[i] = round_(costTotal[i] + v); });
+  });
+  push('原価 計', costTotal);
+  push('送料', freight);
+  push('原価＋送料', costTotal.map(function (v, i) { return round_(v + freight[i]); }));
+
+  blank();
+  rows.push(['▼ 出荷数量（点）']);
+  var qtyTotal = zeros();
+  productOrder.forEach(function (sku) {
+    var p = products[sku];
+    if (sum(p.qty) === 0) return;
+    push('　' + p.name, p.qty);
+    p.qty.forEach(function (v, i) { qtyTotal[i] = round_(qtyTotal[i] + v, 4); });
+  });
+  push('数量 計', qtyTotal);
+
+  blank();
+  push('注文件数', orders);
+  push('出荷口数', packages);
+
+  // --- 注記 ---
+  var unknownNames = Object.keys(unknownCost).map(function (sku) { return products[sku].name; });
+  var estimated = {};
+  result.lines.forEach(function (l) { if (l.fixed !== '確定') estimated[l.orderNo] = true; });
+  var estimatedOrders = Object.keys(estimated);
+
+  if (unknownNames.length || estimatedOrders.length) {
+    blank();
+    rows.push(['▼ 注意']);
+    if (unknownNames.length) {
+      rows.push(['　原価が未登録のため 0 円で計算した商品: ' + unknownNames.join(' / ')]);
+    }
+    if (estimatedOrders.length) {
+      rows.push(['　数量を推定した注文（合計点数が商品種類数で割り切れない）: ' + estimatedOrders.join(' / ')]);
+    }
+  }
+
+  // 列数をそろえる（シートに貼るときに形が崩れないように）
+  var width = depts.length + 2;
+  return rows.map(function (r) {
+    var out = r.slice();
+    while (out.length < width) out.push('');
+    return out;
+  });
 }
 
 // ==========================================================================
@@ -1076,6 +1262,8 @@ function rebuildAll() {
       var m = months[ym];
       var r = aggregate_(m.order, m.ship);
 
+      writeMonthlySheet_(ym, r);   // 「令和8年9月」のような月タブを作る／更新する
+
       r.lines.forEach(function (l) {
         out.lines.push([ym, l.orderNo, l.segment, l.partner, l.shipTo, l.sku, l.productName,
           l.qty, l.unitCost, l.cost, l.fixed]);
@@ -1115,6 +1303,51 @@ function rebuildAll() {
   }
 }
 
+/**
+ * 月ごとのタブ（例「令和8年9月」）を作り直す。
+ * 部門を列にした、会計の部門別 PL 総括表と同じ並びの表を書き込みます。
+ */
+function writeMonthlySheet_(ym, result) {
+  var ss = getSpreadsheet_();
+  var name = toWareki_(ym);
+  var sh = ss.getSheetByName(name);
+  if (!sh) {
+    sh = ss.insertSheet(name);
+    sh.setTabColor('#2563eb');
+  }
+
+  var matrix = buildMonthlyMatrix_(ym, result);
+  sh.clear();
+  sh.getRange(1, 1, matrix.length, matrix[0].length).setValues(matrix);
+
+  var deptCount = DEPARTMENTS.length;
+  var headerRow = 4;   // 1:タイトル 2:作成日時 3:空行 4:部門名
+
+  sh.getRange(1, 1).setFontSize(14).setFontWeight('bold');
+  sh.getRange(headerRow, 1, 1, deptCount + 2)
+    .setFontWeight('bold').setBackground('#1e3a8a').setFontColor('#ffffff')
+    .setHorizontalAlignment('center');
+  sh.getRange(headerRow + 1, 1, matrix.length - headerRow, deptCount + 2)
+    .setNumberFormat('#,##0;[Red](#,##0);"-"');
+  sh.getRange(1, 1, matrix.length, 1).setNumberFormat('@');   // 項目名は文字列のまま
+
+  // 見出し行（▼ で始まる行）と合計行を強調する
+  matrix.forEach(function (row, i) {
+    var label = String(row[0]);
+    if (label.indexOf('▼') === 0) {
+      sh.getRange(i + 1, 1, 1, deptCount + 2).setFontWeight('bold').setBackground('#dbeafe');
+    } else if (label === '原価 計' || label === '原価＋送料' || label === '数量 計') {
+      sh.getRange(i + 1, 1, 1, deptCount + 2).setFontWeight('bold').setBackground('#f1f5f9');
+    }
+  });
+
+  sh.setFrozenRows(headerRow);
+  sh.setFrozenColumns(1);
+  sh.setColumnWidth(1, 300);
+  for (var c = 2; c <= deptCount + 2; c++) sh.setColumnWidth(c, 105);
+  return name;
+}
+
 /** 金額列に通貨書式をあてる（読みやすさのためだけの処理） */
 function formatOutputSheets_(out) {
   var apply = function (name, rows, firstCol, numCols) {
@@ -1132,9 +1365,9 @@ function formatOutputSheets_(out) {
  * 税理士さんへ渡す用に、部門別集計シートを PDF にして Drive に保存する。
  * @return {string} 作成した PDF の URL
  */
-function exportSegmentPdf() {
+function exportSegmentPdf(ym) {
   var ss = getSpreadsheet_();
-  var sh = ss.getSheetByName(SHEETS.SEGMENT);
+  var sh = (ym && ss.getSheetByName(toWareki_(ym))) || ss.getSheetByName(SHEETS.SEGMENT);
   var url = ss.getUrl().replace(/\/edit.*$/, '')
     + '/export?format=pdf&portrait=false&fitw=true&gid=' + sh.getSheetId();
 

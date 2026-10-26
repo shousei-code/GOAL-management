@@ -12,7 +12,7 @@ const path = require('path');
 // 読み込み順は依存関係の順（Apps Script は全ファイルを 1 つの名前空間で扱うため実行順は問いませんが、
 // 1 ファイルにまとめる以上は定義が先に来るように並べます）
 const ORDER = [
-  'Config.gs', 'Utils.gs', 'Catalog.gs', 'Aggregate.gs',
+  'Config.gs', 'Utils.gs', 'Catalog.gs', 'Aggregate.gs', 'Matrix.gs',
   'Sheets.gs', 'Parser.gs', 'Intake.gs', 'GmailIntake.gs',
   'Build.gs', 'Main.gs', 'WebApp.gs'
 ];

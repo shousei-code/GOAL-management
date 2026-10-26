@@ -44,6 +44,8 @@ function rebuildAll() {
       var m = months[ym];
       var r = aggregate_(m.order, m.ship);
 
+      writeMonthlySheet_(ym, r);   // 「令和8年9月」のような月タブを作る／更新する
+
       r.lines.forEach(function (l) {
         out.lines.push([ym, l.orderNo, l.segment, l.partner, l.shipTo, l.sku, l.productName,
           l.qty, l.unitCost, l.cost, l.fixed]);
@@ -83,6 +85,51 @@ function rebuildAll() {
   }
 }
 
+/**
+ * 月ごとのタブ（例「令和8年9月」）を作り直す。
+ * 部門を列にした、会計の部門別 PL 総括表と同じ並びの表を書き込みます。
+ */
+function writeMonthlySheet_(ym, result) {
+  var ss = getSpreadsheet_();
+  var name = toWareki_(ym);
+  var sh = ss.getSheetByName(name);
+  if (!sh) {
+    sh = ss.insertSheet(name);
+    sh.setTabColor('#2563eb');
+  }
+
+  var matrix = buildMonthlyMatrix_(ym, result);
+  sh.clear();
+  sh.getRange(1, 1, matrix.length, matrix[0].length).setValues(matrix);
+
+  var deptCount = DEPARTMENTS.length;
+  var headerRow = 4;   // 1:タイトル 2:作成日時 3:空行 4:部門名
+
+  sh.getRange(1, 1).setFontSize(14).setFontWeight('bold');
+  sh.getRange(headerRow, 1, 1, deptCount + 2)
+    .setFontWeight('bold').setBackground('#1e3a8a').setFontColor('#ffffff')
+    .setHorizontalAlignment('center');
+  sh.getRange(headerRow + 1, 1, matrix.length - headerRow, deptCount + 2)
+    .setNumberFormat('#,##0;[Red](#,##0);"-"');
+  sh.getRange(1, 1, matrix.length, 1).setNumberFormat('@');   // 項目名は文字列のまま
+
+  // 見出し行（▼ で始まる行）と合計行を強調する
+  matrix.forEach(function (row, i) {
+    var label = String(row[0]);
+    if (label.indexOf('▼') === 0) {
+      sh.getRange(i + 1, 1, 1, deptCount + 2).setFontWeight('bold').setBackground('#dbeafe');
+    } else if (label === '原価 計' || label === '原価＋送料' || label === '数量 計') {
+      sh.getRange(i + 1, 1, 1, deptCount + 2).setFontWeight('bold').setBackground('#f1f5f9');
+    }
+  });
+
+  sh.setFrozenRows(headerRow);
+  sh.setFrozenColumns(1);
+  sh.setColumnWidth(1, 300);
+  for (var c = 2; c <= deptCount + 2; c++) sh.setColumnWidth(c, 105);
+  return name;
+}
+
 /** 金額列に通貨書式をあてる（読みやすさのためだけの処理） */
 function formatOutputSheets_(out) {
   var apply = function (name, rows, firstCol, numCols) {
@@ -100,9 +147,9 @@ function formatOutputSheets_(out) {
  * 税理士さんへ渡す用に、部門別集計シートを PDF にして Drive に保存する。
  * @return {string} 作成した PDF の URL
  */
-function exportSegmentPdf() {
+function exportSegmentPdf(ym) {
   var ss = getSpreadsheet_();
-  var sh = ss.getSheetByName(SHEETS.SEGMENT);
+  var sh = (ym && ss.getSheetByName(toWareki_(ym))) || ss.getSheetByName(SHEETS.SEGMENT);
   var url = ss.getUrl().replace(/\/edit.*$/, '')
     + '/export?format=pdf&portrait=false&fitw=true&gid=' + sh.getSheetId();
 
