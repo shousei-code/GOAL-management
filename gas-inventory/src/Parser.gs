@@ -1,4 +1,4 @@
-/** ファイル -> 表（二次元配列） -> 正規化済みレコード への変換 */
+/** ファイル -> 表（二次元配列） -> 列名を解決した行データ */
 
 var TEXT_EXT  = /\.(csv|tsv|txt)$/i;
 var EXCEL_EXT = /\.(xlsx|xls)$/i;
@@ -33,7 +33,7 @@ function blobToText_(blob) {
     try {
       text = blob.getDataAsString('Shift_JIS');
     } catch (e) {
-      // Shift_JIS で読めなければ UTF-8 のまま進める
+      // Shift_JIS でも読めなければ UTF-8 のまま進める
     }
   }
   return text.replace(/^﻿/, '');
@@ -52,6 +52,17 @@ function excelToTable_(file) {
   }
 }
 
+/**
+ * ファイル名から対象年月を取り出す（CSV 自体に日付列が無いため）。
+ * 「2026年9月」「202609」「2026_9」「2026-09」のいずれにも対応。見つからなければ null。
+ */
+function extractYearMonth_(fileName) {
+  var s = normalizeText_(fileName);
+  var m = s.match(/(20\d{2})\D{0,3}(1[0-2]|0[1-9]|[1-9])(?!\d)/);
+  if (!m) return null;
+  return m[1] + '-' + ('0' + m[2]).slice(-2);
+}
+
 /** ヘッダ行を探す（上から 10 行以内で、2 つ以上の非空セルがある最初の行） */
 function findHeaderRow_(table) {
   var limit = Math.min(table.length, 10);
@@ -62,23 +73,15 @@ function findHeaderRow_(table) {
   return 0;
 }
 
-/** FORMATS からフォーマットを特定する */
-function detectFormat_(headerRow, fileName) {
+/** FORMATS からフォーマットを特定する（必須ヘッダが全部そろうものを採用） */
+function detectFormat_(headerRow) {
   var headers = headerRow.map(normalizeText_);
-
   for (var i = 0; i < FORMATS.length; i++) {
     var f = FORMATS[i];
-    var groups = (f.match && f.match.headers) || [];
-    if (!groups.length) continue;
-    var ok = groups.every(function (candidates) {
+    var ok = f.match.headers.every(function (candidates) {
       return candidates.some(function (c) { return headers.indexOf(normalizeText_(c)) >= 0; });
     });
     if (ok) return f;
-  }
-
-  for (var j = 0; j < FORMATS.length; j++) {
-    var g = FORMATS[j];
-    if (g.match && g.match.filename && g.match.filename.test(fileName)) return g;
   }
   return null;
 }
@@ -100,66 +103,53 @@ function buildColumnIndex_(format, headerRow) {
 }
 
 /**
- * ファイルを読んで、正規化済みレコードの配列にする。
- * 戻り値: { kind, formatId, records: [...], readCount }
+ * ファイルを読んで、列名を解決した行データにする。
+ * @return {{kind, formatId, ym, rows, readCount}}
  */
 function parseFile_(file) {
   var table = fileToTable_(file);
   if (!table.length) throw new Error('中身が空のファイルです');
 
   var hRow = findHeaderRow_(table);
-  var headerRow = table[hRow];
-  var format = detectFormat_(headerRow, file.getName());
+  var format = detectFormat_(table[hRow]);
   if (!format) {
     throw new Error('フォーマットを判定できませんでした。Config.gs の FORMATS に列名を追加してください。ヘッダ: '
-      + headerRow.map(normalizeText_).join(' / '));
+      + table[hRow].map(normalizeText_).join(' / '));
   }
 
-  var idx = buildColumnIndex_(format, headerRow);
-  if (idx.sku === undefined && idx.name === undefined) {
-    throw new Error('SKU / 商品名のどちらの列も見つかりません（' + format.id + '）');
-  }
-  if (idx.qty === undefined) {
-    throw new Error('数量の列が見つかりません（' + format.id + '）');
-  }
+  var idx = buildColumnIndex_(format, table[hRow]);
+  var get = function (row, key) { return idx[key] === undefined ? '' : row[idx[key]]; };
 
-  var get = function (row, key) {
-    return idx[key] === undefined ? '' : row[idx[key]];
-  };
-
-  var records = [];
-  var read = 0;
+  var rows = [];
   for (var r = hRow + 1; r < table.length; r++) {
     var row = table[r];
     if (!row || row.join('') === '') continue;
+    if (normalizeText_(get(row, 'orderNo')) === '') continue;
 
-    var sku  = normalizeText_(get(row, 'sku'));
-    var name = normalizeText_(get(row, 'name'));
-    if (sku === '' && name === '') continue;
-
-    read++;
-    var qty = toNumber_(get(row, 'qty'));
-    var unitPrice = toNumber_(get(row, 'unitPrice'));
-    var amount = toNumber_(get(row, 'amount'));
-    if (amount === 0 && unitPrice !== 0) amount = round_(unitPrice * qty);
-    if (unitPrice === 0 && amount !== 0 && qty !== 0) unitPrice = round_(amount / qty);
-
-    records.push({
-      kind: format.kind,
-      date: toDate_(get(row, 'date')),
-      slipNo: normalizeText_(get(row, 'slipNo')),
-      sku: sku || name,
-      name: name || sku,
-      qty: qty,
-      unitPrice: unitPrice,
-      amount: amount,
-      freight: toNumber_(get(row, 'freight')),
-      freightCharged: toNumber_(get(row, 'freightCharged')),
-      fee: toNumber_(get(row, 'fee')),
-      partner: normalizeText_(get(row, 'partner')),
-      source: file.getName()
-    });
+    if (format.kind === 'ORDER') {
+      rows.push({
+        orderNo: normalizeText_(get(row, 'orderNo')),
+        productName: normalizeText_(get(row, 'productName')),
+        itemCount: get(row, 'itemCount'),
+        shipTo: normalizeText_(get(row, 'shipTo'))
+      });
+    } else {
+      rows.push({
+        orderNo: normalizeText_(get(row, 'orderNo')),
+        orderer: normalizeText_(get(row, 'orderer')),
+        shipTo: normalizeText_(get(row, 'shipTo')),
+        size: normalizeText_(get(row, 'size')),
+        col6: get(row, 'packages'),
+        col7: get(row, 'amount')
+      });
+    }
   }
 
-  return { kind: format.kind, formatId: format.id, records: records, readCount: read };
+  return {
+    kind: format.kind,
+    formatId: format.id,
+    ym: extractYearMonth_(file.getName()),
+    rows: rows,
+    readCount: rows.length
+  };
 }

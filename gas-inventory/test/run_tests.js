@@ -1,218 +1,169 @@
 /**
  * GAS を使わずにロジックだけを検証するテスト。
  *   node test/run_tests.js
- *
- * Apps Script のグローバル（Utilities / PropertiesService など）を最小限だけ模倣して、
- * src/*.gs をそのまま読み込んでいます。
  */
 'use strict';
 
-const fs = require('fs');
-const path = require('path');
-const vm = require('vm');
-const crypto = require('crypto');
+const env = require('../tools/gas-env');
+env.installStubs();
+env.loadSources(['Config.gs', 'Utils.gs', 'Catalog.gs', 'Aggregate.gs', 'Parser.gs']);
 
-// ---- Apps Script の最小スタブ ----------------------------------------------
-const SCRIPT_PROPERTIES = {};
-
-global.PropertiesService = {
-  getScriptProperties: () => ({
-    getProperty: (k) => (k in SCRIPT_PROPERTIES ? SCRIPT_PROPERTIES[k] : null)
-  })
-};
-
-global.MimeType = {
-  CSV: 'text/csv',
-  PLAIN_TEXT: 'text/plain',
-  GOOGLE_SHEETS: 'application/vnd.google-apps.spreadsheet',
-  MICROSOFT_EXCEL: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-};
-
-global.Utilities = {
-  DigestAlgorithm: { MD5: 'MD5' },
-  Charset: { UTF_8: 'UTF-8' },
-  computeDigest(_alg, value) {
-    const buf = crypto.createHash('md5').update(value, 'utf8').digest();
-    return Array.from(buf).map((b) => (b > 127 ? b - 256 : b));
-  },
-  formatDate(date, _tz, fmt) {
-    const p = (n, w = 2) => String(n).padStart(w, '0');
-    return fmt
-      .replace('yyyy', date.getFullYear())
-      .replace('MM', p(date.getMonth() + 1))
-      .replace('dd', p(date.getDate()))
-      .replace('HH', p(date.getHours()))
-      .replace('mm', p(date.getMinutes()))
-      .replace('ss', p(date.getSeconds()));
-  },
-  parseCsv(text, delimiter = ',') {
-    const rows = [];
-    let row = [], field = '', quoted = false;
-    for (let i = 0; i < text.length; i++) {
-      const c = text[i];
-      if (quoted) {
-        if (c === '"' && text[i + 1] === '"') { field += '"'; i++; }
-        else if (c === '"') quoted = false;
-        else field += c;
-      } else if (c === '"') quoted = true;
-      else if (c === delimiter) { row.push(field); field = ''; }
-      else if (c === '\n') { row.push(field); rows.push(row); row = []; field = ''; }
-      else if (c !== '\r') field += c;
-    }
-    if (field !== '' || row.length) { row.push(field); rows.push(row); }
-    return rows;
-  }
-};
-
-// ---- src の読み込み ---------------------------------------------------------
-['Config.gs', 'Utils.gs', 'Parser.gs', 'Intake.gs', 'Costing.gs'].forEach((f) => {
-  const code = fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8');
-  vm.runInThisContext(code, { filename: f });
-});
-
-// ---- 簡易テストランナー -----------------------------------------------------
 let pass = 0, fail = 0;
-
 function check(label, actual, expected) {
-  const a = JSON.stringify(actual);
-  const e = JSON.stringify(expected);
+  const a = JSON.stringify(actual), e = JSON.stringify(expected);
   if (a === e) { pass++; console.log(`  ok   ${label}`); }
   else { fail++; console.log(`  FAIL ${label}\n       expected ${e}\n       actual   ${a}`); }
 }
-
 function section(name) { console.log(`\n# ${name}`); }
 
-// ---- 1. 値の正規化 ----------------------------------------------------------
+// ---------------------------------------------------------------- 1. 正規化
 section('値の正規化');
 check('全角を半角に', normalizeText_('ＡＢＣ　１２３'), 'ABC 123');
 check('¥とカンマ付き金額', toNumber_('¥1,234'), 1234);
-check('円つき', toNumber_('1,234円'), 1234);
 check('カッコはマイナス', toNumber_('(500)'), -500);
 check('空欄は0', toNumber_(''), 0);
-check('和暦でないスラッシュ日付', ymd_(toDate_('2026/3/5')), '2026-03-05');
-check('ハイフン日付', ymd_(toDate_('2026-03-05')), '2026-03-05');
-check('詰め日付', ymd_(toDate_('20260305')), '2026-03-05');
-check('日本語日付', ymd_(toDate_('2026年3月5日')), '2026-03-05');
-check('不正な日付はnull', toDate_('---'), null);
 
-// ---- 2. フォーマット判定と列マッピング --------------------------------------
-section('フォーマット判定');
-check('出荷CSVを判定',
-  detectFormat_(['出荷日', '注文番号', 'SKU', '数量', '単価', '送料'], 'x.csv').kind, 'SHIPMENT');
-check('仕入CSVを判定',
-  detectFormat_(['仕入日', '伝票番号', '商品コード', '数量', '仕入単価'], 'y.csv').kind, 'PURCHASE');
-check('ヘッダが無ければファイル名で判定',
-  detectFormat_(['A', 'B'], '2026-10_仕入一覧.csv').kind, 'PURCHASE');
-check('どちらでもなければ null', detectFormat_(['A', 'B'], 'memo.csv'), null);
+section('ファイル名からの年月');
+check('2026年9月', extractYearMonth_('2026年9月_出荷一覧.csv'), '2026-09');
+check('202609', extractYearMonth_('202609_送料.csv'), '2026-09');
+check('2026_9', extractYearMonth_('2026_9_受注明細.csv'), '2026-09');
+check('2026-12', extractYearMonth_('2026-12_data.csv'), '2026-12');
+check('年月なしは null', extractYearMonth_('注文一覧.csv'), null);
 
-// ---- 3. CSV 取込（ファイルをスタブ） ----------------------------------------
-section('CSV 取込');
-const fakeFile = (name, text) => ({
-  getName: () => name,
-  getMimeType: () => 'text/csv',
-  getBlob: () => ({ getDataAsString: () => text })
-});
+// ------------------------------------------------------------- 2. 商品マスタ
+section('商品名の判定');
+const sku = (n) => { const p = matchProduct_(n); return p ? p.sku : null; };
+const type = (n) => { const p = matchProduct_(n); return p ? p.type : null; };
 
-const shipmentCsv = [
-  '出荷日,注文番号,SKU,商品名,数量,単価,売上金額,送料,手数料',
-  '2026/01/10,ORD-1,A-001,シャンプー,4,2000,8000,500,800',
-  '2026/02/10,ORD-2,A-001,シャンプー,5,2000,10000,500,1000',
-  ''
-].join('\n');
+check('ビジュ システム1', sku('ビバテ ビジュ システム1'), 'BIJU-1');
+check('ビジュ システム4', sku('ビバテ ビジュ システム4'), 'BIJU-4');
+check('1000ml 詰替シャンプー', sku('ビバテ リディームシャンプー 詰替用'), 'SP-1000');
+check('1000ml 詰替トリートメント', sku('ビバテ リワードトリートメント 詰替用'), 'TM-1000');
+check('300ml シャンプー', sku('  Vivte Hビバテ　リディームシャンプー '), 'SP-300');
+check('300ml トリートメント', sku('  Vivte H　リワードトリートメント'), 'TM-300');
+check('ビジュケアミルク', sku('ビバテビジュケア ミルク'), 'MILK-100');
+check('英語表記のミルク', sku('Vivte BIJU CARE MILK｜ビバテビジュケア ミルク'), 'MILK-100');
+check('サンプル100ml SP', sku('サンプル　ビバテ シャンプー100ml'), 'SP-100');
+check('サンプル100ml TM', sku('サンプル　ビバテ トリートメント100ml'), 'TM-100');
+check('お試し単品100ml', sku('お試しサイズ｜Vivte H(ビバテ) リディームシャンプー100ml'), 'SP-100');
+check('スカルプブラシ', sku('シャンプーソムリエ スカルプブラシ　7,480円→税込 6,800円'), 'BRUSH');
+check('自由ヶ丘シャンプー', sku('自由ヶ丘シャンプーリフィル（700ml）「顔まで洗える」'), 'JIYU-SP-700');
 
-const parsedShip = parseFile_(fakeFile('出荷_2026.csv', shipmentCsv));
-check('種別', parsedShip.kind, 'SHIPMENT');
-check('読込行数', parsedShip.readCount, 2);
-check('1行目のSKU', parsedShip.records[0].sku, 'A-001');
-check('1行目の金額', parsedShip.records[0].amount, 8000);
-check('1行目の送料', parsedShip.records[0].freight, 500);
+check('セット親行は BUNDLE', type('Vivte H(ビバテ）シャンプー＆トリートメント1000mlセット【詰替用】10%OFF／送料無料'), 'BUNDLE');
+check('100mlセット親行も BUNDLE', type('【10%OFF】お試しサイズ｜Vivte H(ビバテ) シャンプー・トリートメント100mlセット'), 'BUNDLE');
+check('コルセットは商品（セット扱いにしない）', sku('HARITHOTH（ハリトス）コルセットファンデーション'), 'HARITHOTH');
+check('パンフレットは PROMO', type('ビジュケアミルクパンフレット「ビジュ」×「美寿」'), 'PROMO');
+check('ブラシのパンフレットも PROMO', type('シャンプーソムリエブラシパンフレット'), 'PROMO');
+check('未知の商品は null', matchProduct_('謎の新商品'), null);
 
-const purchaseCsv = [
-  '仕入日,伝票番号,商品コード,商品名,数量,仕入単価,仕入金額,送料',
-  '2026/01/05,PO-1,A-001,シャンプー,10,1000,10000,0',
-  '2026/02/05,PO-2,A-001,シャンプー,10,1400,14000,0',
-  ''
-].join('\n');
-const parsedBuy = parseFile_(fakeFile('仕入_2026.csv', purchaseCsv));
-check('仕入の種別', parsedBuy.kind, 'PURCHASE');
-check('単価から金額を補完', parsedBuy.records[0].amount, 10000);
+// ---------------------------------------------------------------- 3. 部門判定
+section('部門判定');
+check('4桁は EC', classifyOrder_('1632', '山田 太郎').segment, SEGMENT.EC);
+check('5桁はカラープラス', classifyOrder_('16647', 'カラープラス東住吉店').segment, SEGMENT.BIJU);
+check('5桁でも送付先が店舗名でなければ印をつける',
+  classifyOrder_('11111', '木田昌吾').note !== '', true);
+check('keep はサロン', classifyOrder_('keep20260924', 'Keep HAIR DESIGN').partner, 'KEEP HAIR DESIGN');
+check('three はサロン', classifyOrder_('three-20', 'THREE by KEEP').partner, 'THREE by KEEP');
+check('sense はサロン', classifyOrder_('sense20260906', 'SENSE beauty salon').partner, 'SENSE beauty salon');
+check('未登録サロンもサロン部門に入れて印をつける',
+  classifyOrder_('koujitsu', '株式会社koujitsu').segment, SEGMENT.SALON);
+check('未登録サロンには注意書きがつく',
+  classifyOrder_('koujitsu', '株式会社koujitsu').note !== '', true);
 
-// 金額列が無くても単価×数量で補完できる
-const noAmount = parseFile_(fakeFile('仕入_x.csv',
-  '仕入日,商品コード,数量,仕入単価\n2026/01/05,B-001,3,150\n'));
-check('金額列なしでも金額を算出', noAmount.records[0].amount, 450);
+// ------------------------------------------------------- 4. 送料の列入れ替わり
+section('送料 CSV の列ズレ補正');
+check('ヘッダ通り（1口 720円）', normalizeShippingPair_(1, 720), { packages: 1, amount: 720 });
+check('入れ替わり（870円 1口）', normalizeShippingPair_(870, 1), { packages: 1, amount: 870, swapped: true });
+check('複数口（2740円 3口）', normalizeShippingPair_(2740, 3), { packages: 3, amount: 2740, swapped: true });
 
-// ---- 4. 伝票単位の送料按分 --------------------------------------------------
-section('送料の按分');
-const rows = [
-  { slipNo: 'PO-9', amount: 7000, freight: 1000 },
-  { slipNo: 'PO-9', amount: 3000, freight: 1000 }
-];
-allocateFreight_(rows, 'freight');
-check('金額比で按分', [rows[0].freight, rows[1].freight], [700, 300]);
-check('合計は元の送料と一致', rows[0].freight + rows[1].freight, 1000);
+// ------------------------------------------------------------- 5. 数量の推定
+section('数量の推定');
+// セット商品：親行 + 構成品 2 行、合計 2 点 -> 各 1 個
+const setOrder = buildOrderLines_([
+  { orderNo: '1632', productName: 'Vivte H(ビバテ）シャンプー＆トリートメント1000mlセット【詰替用】10%OFF／送料無料', itemCount: 2, shipTo: 'Aiko Macdonald' },
+  { orderNo: '1632', productName: 'ビバテ リディームシャンプー 詰替用', itemCount: 2, shipTo: 'Aiko Macdonald' },
+  { orderNo: '1632', productName: 'ビバテ リワードトリートメント 詰替用', itemCount: 2, shipTo: 'Aiko Macdonald' }
+]);
+check('セット親行は数量に数えない', setOrder.lines.length, 2);
+check('構成品はそれぞれ1個', setOrder.lines.map((l) => l.qty), [1, 1]);
+check('原価は 2,500 円ずつ', setOrder.lines.map((l) => l.cost), [2500, 2500]);
+check('数量は確定扱い', setOrder.lines[0].fixed, '確定');
 
-const perLine = [
-  { slipNo: 'PO-8', amount: 7000, freight: 600 },
-  { slipNo: 'PO-8', amount: 3000, freight: 400 }
-];
-allocateFreight_(perLine, 'freight');
-check('行ごとに違う送料はそのまま', [perLine[0].freight, perLine[1].freight], [600, 400]);
+// 単品を複数：1 行で 5 点 -> 5 個
+const single = buildOrderLines_([
+  { orderNo: '16647', productName: 'ビバテ ビジュ システム1', itemCount: 5, shipTo: 'カラープラス東住吉店' }
+]);
+check('1行だけなら合計点数がそのまま数量', single.lines[0].qty, 5);
+check('原価は 2,000 x 5', single.lines[0].cost, 10000);
 
-// ---- 5. 原価計算 ------------------------------------------------------------
-section('原価計算');
-const purchases = [
-  { _row: 2, '日付': new Date(2026, 0, 5), 'SKU': 'A-001', '数量': 10, '取得原価合計': 10000, '取得単価': 1000 },
-  { _row: 3, '日付': new Date(2026, 1, 5), 'SKU': 'A-001', '数量': 10, '取得原価合計': 14000, '取得単価': 1400 }
-];
-const shipments = [
-  { _row: 2, '日付': new Date(2026, 0, 10), 'SKU': 'A-001', '数量': 4, '売上金額': 8000, '送料(実費)': 500, '送料(顧客負担)': 0, '手数料': 800 },
-  { _row: 3, '日付': new Date(2026, 1, 10), 'SKU': 'A-001', '数量': 5, '売上金額': 10000, '送料(実費)': 500, '送料(顧客負担)': 0, '手数料': 1000 }
-];
+// 割り切れる BtoB：18 点 ÷ 商品 3 種類 -> 各 6 個
+const divisible = buildOrderLines_([
+  { orderNo: 'koujitsu', productName: 'ビバテシャンプー、トリートメント、ビジュケアミルク三セット', itemCount: 18, shipTo: '株式会社koujitsu' },
+  { orderNo: 'koujitsu', productName: '  Vivte Hビバテ　リディームシャンプー ', itemCount: 18, shipTo: '株式会社koujitsu' },
+  { orderNo: 'koujitsu', productName: 'ビバテビジュケア ミルク', itemCount: 18, shipTo: '株式会社koujitsu' },
+  { orderNo: 'koujitsu', productName: '  Vivte H　リワードトリートメント', itemCount: 18, shipTo: '株式会社koujitsu' },
+  { orderNo: 'koujitsu', productName: 'パンフレット', itemCount: 18, shipTo: '株式会社koujitsu' }
+]);
+check('販促物を除いた3商品に等分', divisible.lines.map((l) => l.qty), [6, 6, 6]);
+check('原価合計', divisible.lines.reduce((s, l) => s + l.cost, 0), 6 * 1500 + 6 * 900 + 6 * 1560);
 
-const mv = computeCosts_(purchases, shipments, {}, 'MOVING_AVERAGE');
-check('移動平均：1回目の原価単価', mv.updates[2][0], 1000);
-check('移動平均：1回目の売上原価', mv.updates[2][1], 4000);
-check('移動平均：1回目の粗利', mv.updates[2][2], 2700);
-check('移動平均：2回目の原価単価(=1250)', mv.updates[3][0], 1250);
-check('移動平均：2回目の売上原価', mv.updates[3][1], 6250);
-check('移動平均：残在庫数', mv.state['A-001'].inQty - mv.state['A-001'].outQty, 11);
-check('移動平均：残在庫金額', mv.state['A-001'].value, 13750);
+// 割り切れない：16 点 ÷ 商品 3 種類 -> 要確認
+const indivisible = buildOrderLines_([
+  { orderNo: 'senseX', productName: 'ビバテ ビジュ システム1', itemCount: 16, shipTo: 'SENSE' },
+  { orderNo: 'senseX', productName: 'ビバテ ビジュ システム2', itemCount: 16, shipTo: 'SENSE' },
+  { orderNo: 'senseX', productName: 'ハリトスファンデーション', itemCount: 16, shipTo: 'SENSE' }
+]);
+check('割り切れない注文は要確認になる', indivisible.lines[0].fixed, '要確認');
+check('要確認の理由が残る',
+  indivisible.issues.some((i) => i.kind === '数量推定不可'), true);
+check('原価未登録も記録される',
+  indivisible.issues.some((i) => i.kind === '原価未登録'), true);
 
-const lp = computeCosts_(purchases, shipments, {}, 'LAST_PURCHASE');
-check('最終仕入：1回目', lp.updates[2][1], 4000);
-check('最終仕入：2回目', lp.updates[3][1], 7000);
+// 同じ注文に同じ商品が 2 行
+const dup = buildOrderLines_([
+  { orderNo: '1649', productName: 'Vivte BIJU CARE MILK｜ビバテビジュケア ミルク', itemCount: 2, shipTo: 'A' },
+  { orderNo: '1649', productName: 'ビバテビジュケア ミルク', itemCount: 2, shipTo: 'A' }
+]);
+check('同じ商品はまとめる', dup.lines.length, 1);
+check('数量は合算', dup.lines[0].qty, 2);
 
-const pa = computeCosts_(purchases, shipments, {}, 'PERIOD_AVERAGE');
-check('総平均：単価は1200', pa.periodAvg['A-001'], 1200);
-check('総平均：1回目', pa.updates[2][1], 4800);
-check('総平均：2回目', pa.updates[3][1], 6000);
+// -------------------------------------------------------------- 6. 全体集計
+section('部門別の集計');
+const result = aggregate_(
+  [
+    { orderNo: '1632', productName: 'ビバテ リディームシャンプー 詰替用', itemCount: 2, shipTo: '個人 A' },
+    { orderNo: '1632', productName: 'ビバテ リワードトリートメント 詰替用', itemCount: 2, shipTo: '個人 A' },
+    { orderNo: '16647', productName: 'ビバテ ビジュ システム1', itemCount: 5, shipTo: 'カラープラス東住吉店' },
+    { orderNo: 'keep20260907', productName: 'ビバテ リワードトリートメント 詰替用', itemCount: 10, shipTo: 'Keep HAIR DESIGN' },
+    { orderNo: 'keep20260907', productName: 'ビバテ リディームシャンプー 詰替用', itemCount: 10, shipTo: 'Keep HAIR DESIGN' }
+  ],
+  [
+    { orderNo: '1632', orderer: '個人 A', shipTo: '個人 A', size: '060', col6: 1, col7: 670 },
+    { orderNo: '16647', orderer: '', shipTo: 'カラープラス東住吉店', size: '080', col6: 1, col7: 720 },
+    { orderNo: 'keep20260907', orderer: 'Keep', shipTo: 'Keep HAIR DESIGN', size: '100', col6: 770, col7: 1 }
+  ]
+);
+const bySeg = {};
+result.segments.forEach((s) => { bySeg[s.segment] = s; });
 
-// 仕入より先に出荷が来た場合は商品マスタの標準原価を使う
-const orphan = computeCosts_([], [shipments[0]], { 'A-001': { '標準原価': 900 } }, 'MOVING_AVERAGE');
-check('仕入未登録なら標準原価', orphan.updates[2][1], 3600);
+check('EC の原価', bySeg[SEGMENT.EC].cost, 5000);
+check('EC の送料', bySeg[SEGMENT.EC].freight, 670);
+check('カラープラスの原価', bySeg[SEGMENT.BIJU].cost, 10000);
+check('カラープラスの送料', bySeg[SEGMENT.BIJU].freight, 720);
+check('サロンの数量（10点を2商品で等分）', bySeg[SEGMENT.SALON].qty, 10);
+check('サロンの原価', bySeg[SEGMENT.SALON].cost, 5 * 2500 + 5 * 2500);
+check('サロンの送料は入れ替わりを補正して 770', bySeg[SEGMENT.SALON].freight, 770);
+check('部門 × 商品の件数（EC2 + カラープラス1 + サロン2）', result.products.length, 5);
+check('突合エラーは無し',
+  result.issues.filter((i) => i.kind === '送料なし' || i.kind === '明細なし').length, 0);
 
-// ---- 6. 重複取込の防止 ------------------------------------------------------
-section('重複取込の防止');
-const known = {};
-global.existingHashes_ = () => known;   // シートの代わり
-global.nowStr_ = () => '2026-10-26 00:00:00';
+// 突合エラーが出ること
+const mismatch = aggregate_(
+  [{ orderNo: '9999', productName: 'ビバテ ビジュ システム1', itemCount: 1, shipTo: 'X' }],
+  [{ orderNo: '8888', orderer: '', shipTo: 'Y', size: '080', col6: 1, col7: 720 }]
+);
+check('明細にあって送料に無い', mismatch.issues.some((i) => i.kind === '送料なし' && i.orderNo === '9999'), true);
+check('送料にあって明細に無い', mismatch.issues.some((i) => i.kind === '明細なし' && i.orderNo === '8888'), true);
 
-const first = buildRows_({ kind: 'SHIPMENT', records: parsedShip.records.slice() });
-check('初回は2行追加', first.rows.length, 2);
-first.rows.forEach((r) => { known[r[r.length - 1]] = true; });
-
-const again = buildRows_({ kind: 'SHIPMENT', records: parsedShip.records.slice() });
-check('同じファイルを再取込しても0行', again.rows.length, 0);
-check('スキップ件数', again.skipped, 2);
-
-// 同一内容が 1 ファイル内に 2 行ある場合は別物として扱う
-const twice = { kind: 'SHIPMENT', records: [
-  { kind: 'SHIPMENT', date: new Date(2026, 2, 1), slipNo: 'ORD-9', sku: 'C-1', name: 'C', qty: 1, unitPrice: 100, amount: 100, freight: 0, freightCharged: 0, fee: 0, partner: '', source: 'f.csv' },
-  { kind: 'SHIPMENT', date: new Date(2026, 2, 1), slipNo: 'ORD-9', sku: 'C-1', name: 'C', qty: 1, unitPrice: 100, amount: 100, freight: 0, freightCharged: 0, fee: 0, partner: '', source: 'f.csv' }
-] };
-check('同一内容の2行は両方残る', buildRows_(twice).rows.length, 2);
-
-// ---- 結果 -------------------------------------------------------------------
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

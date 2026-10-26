@@ -29,10 +29,10 @@ function doPost(e) {
     }
 
     var r = importFile_(file);
-    writeLog_(file.getName(), r.kind, r.read, r.added, r.skipped, 'OK', 'Web App 経由');
+    writeLog_(file.getName(), r.kind, r.ym, r.read, r.added, r.skipped, 'OK', 'Web App 経由 ' + r.note);
     var archive = resolveFolder_(CONFIG.ARCHIVE_FOLDER_ID, getIntakeFolder_(), '処理済み');
-    file.moveTo(resolveFolder_('', archive, Utilities.formatDate(new Date(), CONFIG.TIMEZONE, 'yyyy-MM')));
-    if (r.added > 0) recalculate();
+    file.moveTo(resolveFolder_('', archive, r.ym));
+    if (r.added > 0) rebuildAll();
 
     return json_({ ok: true, fileId: file.getId(), imported: true, added: r.added, skipped: r.skipped });
   } catch (err) {
