@@ -5,7 +5,7 @@
  * 直接編集せず、src/ を直してから次のコマンドで作り直してください。
  *   node tools/build-bundle.js
  *
- * 生成日時: 2026-10-30T02:34:21.310Z
+ * 生成日時: 2026-10-30T02:41:14.939Z
  */
 
 // ==========================================================================
@@ -282,7 +282,8 @@ var DEPARTMENTS = [
   '005AGT',
   '006CP旗の台',
   '007CP高田',
-  '008BIJU'
+  '008BIJU',
+  '009自由が丘'
 ];
 
 var DEPT = {
@@ -294,7 +295,8 @@ var DEPT = {
   AGT:     '005AGT',
   CP_HATA: '006CP旗の台',
   CP_TAKA: '007CP高田',
-  BIJU:    '008BIJU'
+  BIJU:    '008BIJU',
+  JIYU:    '009自由が丘'
 };
 
 /**
@@ -311,6 +313,11 @@ var PARTNER_RULES = [
   { re: /koujitsu|コウジツ/i,      dept: DEPT.VIVATE, name: '株式会社koujitsu' },
   { re: /lounge|ラウンジ/i,        dept: DEPT.BIJU,   name: 'LOUNGE Hair&Grooming' }
 ];
+
+/** SKU が自由が丘シリーズかどうか */
+function isJiyugaokaSku_(sku) {
+  return /^JIYU-/.test(String(sku));
+}
 
 /**
  * 注文番号（＋送付先名）から部門を判定する。
@@ -439,7 +446,6 @@ function buildOrderLines_(rows) {
   order.forEach(function (no) {
     var o = orders[no];
     var seg = classifyOrder_(no, o.shipTo, o.orderer);
-    if (seg.note) issues.push({ kind: '部門判定', orderNo: no, detail: seg.note });
     var dept = seg.dept;
     if (o.itemCountConflict) {
       issues.push({ kind: '点数不一致', orderNo: no, detail: '同じ注文の行で商品点数が揃っていません' });
@@ -459,6 +465,20 @@ function buildOrderLines_(rows) {
       return;
     }
 
+    // 自由が丘シリーズだけの注文は、ブランド独立の 009自由が丘 に振り替える
+    var jiyu = items.filter(function (l) { return isJiyugaokaSku_(l.product.sku); }).length;
+    if (jiyu > 0) {
+      if (jiyu === items.length) {
+        dept = DEPT.JIYU;
+        seg.note = '';   // 自由が丘として確定したので、取引先が未登録でも注意書きは不要
+      } else {
+        issues.push({
+          kind: '部門判定', orderNo: no,
+          detail: '自由が丘シリーズと他ブランドが同じ注文に混在しています（' + dept + ' のままにしました）'
+        });
+      }
+    }
+
     var qty, fixed;
     if (o.itemCount <= 0) {
       qty = 0; fixed = false;
@@ -472,6 +492,8 @@ function buildOrderLines_(rows) {
         detail: '合計 ' + o.itemCount + ' 点 ÷ 商品 ' + items.length + ' 種類 が割り切れません。明細ごとの数量が必要です'
       });
     }
+
+    if (seg.note) issues.push({ kind: '部門判定', orderNo: no, detail: seg.note });
 
     // 同じ注文に同じ商品が複数行ある場合はまとめる
     var bySku = {};
@@ -547,6 +569,11 @@ function aggregate_(detailRows, shipRows) {
 
   var detailOrders = {};
   built.lines.forEach(function (l) { detailOrders[l.orderNo] = l.segment; });
+
+  // 送料は受注明細側で確定した部門に合わせる（自由が丘への振り替えなどを反映するため）
+  ship.shipments.forEach(function (s) {
+    if (detailOrders[s.orderNo]) s.segment = detailOrders[s.orderNo];
+  });
   var shipOrders = {};
   ship.shipments.forEach(function (s) { shipOrders[s.orderNo] = true; });
 

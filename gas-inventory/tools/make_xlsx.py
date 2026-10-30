@@ -20,6 +20,7 @@ CONTENT_TYPES = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Default Extension="xml" ContentType="application/xml"/>
 <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
 <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+<Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>
 {sheets}
 </Types>"""
 
@@ -74,7 +75,14 @@ def col_letter(idx):
     return name
 
 
-def sheet_xml(matrix):
+def shared_strings_xml(strings):
+    items = ''.join(f'<si><t xml:space="preserve">{escape(s)}</t></si>' for s in strings)
+    return ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            f'<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+            f'count="{len(strings)}" uniqueCount="{len(strings)}">{items}</sst>')
+
+
+def sheet_xml(matrix, sst):
     rows = []
     for r, row in enumerate(matrix, start=1):
         bold = str(row[0]).startswith('▼') or str(row[0]) in ('原価 計', '原価＋送料', '数量 計')
@@ -82,14 +90,16 @@ def sheet_xml(matrix):
         for c, value in enumerate(row):
             if value == '' or value is None:
                 continue
+            # 0 のセルは書き出さない（空欄表示になり、ファイルがかなり小さくなる）
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and value == 0:
+                continue
             ref = f'{col_letter(c)}{r}'
             if isinstance(value, (int, float)) and not isinstance(value, bool):
                 style = 3 if bold else 1
                 cells.append(f'<c r="{ref}" s="{style}"><v>{value}</v></c>')
             else:
                 style = 2 if bold else 0
-                text = escape(str(value))
-                cells.append(f'<c r="{ref}" s="{style}" t="inlineStr"><is><t xml:space="preserve">{text}</t></is></c>')
+                cells.append(f'<c r="{ref}" s="{style}" t="s"><v>{sst[str(value)]}</v></c>')
         rows.append(f'<row r="{r}">{"".join(cells)}</row>')
 
     width = max((len(r) for r in matrix), default=1)
@@ -108,6 +118,21 @@ def build(months, out_path):
     sheets = []
     for m in months:
         sheets.append((safe_sheet_name(m.get('title') or m['ym'], used), m['matrix']))
+
+    # 文字列は共有文字列表にまとめる（同じ商品名が何度も出てくるのでファイルが小さくなる）
+    sst_list = []
+    sst = {}
+    for _, matrix in sheets:
+        for row in matrix:
+            for value in row:
+                if value == '' or value is None:
+                    continue
+                if isinstance(value, (int, float)) and not isinstance(value, bool):
+                    continue
+                key = str(value)
+                if key not in sst:
+                    sst[key] = len(sst_list)
+                    sst_list.append(key)
 
     overrides = '\n'.join(
         f'<Override PartName="/xl/worksheets/sheet{i}.xml" '
@@ -132,6 +157,9 @@ def build(months, out_path):
     rels.append(f'<Relationship Id="rId{len(sheets) + 1}" '
                 f'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" '
                 f'Target="styles.xml"/>')
+    rels.append(f'<Relationship Id="rId{len(sheets) + 2}" '
+                f'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" '
+                f'Target="sharedStrings.xml"/>')
     rels.append('</Relationships>')
 
     with zipfile.ZipFile(out_path, 'w', zipfile.ZIP_DEFLATED) as z:
@@ -140,8 +168,9 @@ def build(months, out_path):
         z.writestr('xl/workbook.xml', workbook)
         z.writestr('xl/_rels/workbook.xml.rels', '\n'.join(rels))
         z.writestr('xl/styles.xml', STYLES)
+        z.writestr('xl/sharedStrings.xml', shared_strings_xml(sst_list))
         for i, (_, matrix) in enumerate(sheets, start=1):
-            z.writestr(f'xl/worksheets/sheet{i}.xml', sheet_xml(matrix))
+            z.writestr(f'xl/worksheets/sheet{i}.xml', sheet_xml(matrix, sst))
 
     print(f'作成しました: {out_path}（{len(sheets)} シート）')
 

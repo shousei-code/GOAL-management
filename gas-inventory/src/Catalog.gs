@@ -104,7 +104,8 @@ var DEPARTMENTS = [
   '005AGT',
   '006CP旗の台',
   '007CP高田',
-  '008BIJU'
+  '008BIJU',
+  '009自由が丘'
 ];
 
 var DEPT = {
@@ -116,7 +117,8 @@ var DEPT = {
   AGT:     '005AGT',
   CP_HATA: '006CP旗の台',
   CP_TAKA: '007CP高田',
-  BIJU:    '008BIJU'
+  BIJU:    '008BIJU',
+  JIYU:    '009自由が丘'
 };
 
 /**
@@ -133,6 +135,11 @@ var PARTNER_RULES = [
   { re: /koujitsu|コウジツ/i,      dept: DEPT.VIVATE, name: '株式会社koujitsu' },
   { re: /lounge|ラウンジ/i,        dept: DEPT.BIJU,   name: 'LOUNGE Hair&Grooming' }
 ];
+
+/** SKU が自由が丘シリーズかどうか */
+function isJiyugaokaSku_(sku) {
+  return /^JIYU-/.test(String(sku));
+}
 
 /**
  * 注文番号（＋送付先名）から部門を判定する。

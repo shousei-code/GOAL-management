@@ -188,6 +188,25 @@ const mismatch = aggregate_(
 check('明細にあって送料に無い', mismatch.issues.some((i) => i.kind === '送料なし' && i.orderNo === '9999'), true);
 check('送料にあって明細に無い', mismatch.issues.some((i) => i.kind === '明細なし' && i.orderNo === '8888'), true);
 
+section('自由が丘シリーズは独立部門');
+const jiyuOnly = buildOrderLines_([
+  { orderNo: '10001974', productName: '【自由が丘シャンプー250ml】＋【自由が丘トリートメント250ml】＋【自由が丘トリートメントプラス280g】セット販売', itemCount: 3, shipTo: '個人 A' },
+  { orderNo: '10001974', productName: '自由が丘シャンプー２５０ml', itemCount: 3, shipTo: '個人 A' },
+  { orderNo: '10001974', productName: '自由が丘トリートメント２５０ml', itemCount: 3, shipTo: '個人 A' },
+  { orderNo: '10001974', productName: '自由が丘トリートメントプラス', itemCount: 3, shipTo: '個人 A' }
+]);
+check('自由が丘だけの注文は 009自由が丘', jiyuOnly.lines[0].segment, DEPT.JIYU);
+check('4桁のEC注文でも自由が丘だけなら 009',
+  buildOrderLines_([{ orderNo: '1634', productName: '自由ヶ丘シャンプーリフィル（700ml）', itemCount: 1, shipTo: '個人 B' }]).lines[0].segment,
+  DEPT.JIYU);
+
+const mixed = buildOrderLines_([
+  { orderNo: '1700', productName: '自由が丘シャンプー２５０ml', itemCount: 2, shipTo: '個人 C' },
+  { orderNo: '1700', productName: 'ビバテ ビジュケア ミルク', itemCount: 2, shipTo: '個人 C' }
+]);
+check('混在する注文は元の部門のまま', mixed.lines[0].segment, DEPT.VIVATE);
+check('混在は要確認に残る', mixed.issues.some((i) => i.kind === '部門判定'), true);
+
 // ------------------------------------------------------- 7. 月次マトリクス
 section('月次マトリクス');
 const matrix = buildMonthlyMatrix_('2026-09', result);

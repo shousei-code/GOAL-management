@@ -56,7 +56,6 @@ function buildOrderLines_(rows) {
   order.forEach(function (no) {
     var o = orders[no];
     var seg = classifyOrder_(no, o.shipTo, o.orderer);
-    if (seg.note) issues.push({ kind: '部門判定', orderNo: no, detail: seg.note });
     var dept = seg.dept;
     if (o.itemCountConflict) {
       issues.push({ kind: '点数不一致', orderNo: no, detail: '同じ注文の行で商品点数が揃っていません' });
@@ -76,6 +75,20 @@ function buildOrderLines_(rows) {
       return;
     }
 
+    // 自由が丘シリーズだけの注文は、ブランド独立の 009自由が丘 に振り替える
+    var jiyu = items.filter(function (l) { return isJiyugaokaSku_(l.product.sku); }).length;
+    if (jiyu > 0) {
+      if (jiyu === items.length) {
+        dept = DEPT.JIYU;
+        seg.note = '';   // 自由が丘として確定したので、取引先が未登録でも注意書きは不要
+      } else {
+        issues.push({
+          kind: '部門判定', orderNo: no,
+          detail: '自由が丘シリーズと他ブランドが同じ注文に混在しています（' + dept + ' のままにしました）'
+        });
+      }
+    }
+
     var qty, fixed;
     if (o.itemCount <= 0) {
       qty = 0; fixed = false;
@@ -89,6 +102,8 @@ function buildOrderLines_(rows) {
         detail: '合計 ' + o.itemCount + ' 点 ÷ 商品 ' + items.length + ' 種類 が割り切れません。明細ごとの数量が必要です'
       });
     }
+
+    if (seg.note) issues.push({ kind: '部門判定', orderNo: no, detail: seg.note });
 
     // 同じ注文に同じ商品が複数行ある場合はまとめる
     var bySku = {};
@@ -164,6 +179,11 @@ function aggregate_(detailRows, shipRows) {
 
   var detailOrders = {};
   built.lines.forEach(function (l) { detailOrders[l.orderNo] = l.segment; });
+
+  // 送料は受注明細側で確定した部門に合わせる（自由が丘への振り替えなどを反映するため）
+  ship.shipments.forEach(function (s) {
+    if (detailOrders[s.orderNo]) s.segment = detailOrders[s.orderNo];
+  });
   var shipOrders = {};
   ship.shipments.forEach(function (s) { shipOrders[s.orderNo] = true; });
 
