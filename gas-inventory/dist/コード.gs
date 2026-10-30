@@ -5,7 +5,7 @@
  * 直接編集せず、src/ を直してから次のコマンドで作り直してください。
  *   node tools/build-bundle.js
  *
- * 生成日時: 2026-10-26T05:12:34.778Z
+ * 生成日時: 2026-10-30T02:34:21.310Z
  */
 
 // ==========================================================================
@@ -74,7 +74,12 @@ var FORMATS = [
       orderNo:     ['注文番号', '受注番号', 'Order ID'],
       productName: ['商品名', '品名', 'タイトル'],
       itemCount:   ['商品点数', '点数', '数量', 'Qty'],
-      shipTo:      ['送付先名', 'お届け先', '配送先']
+      shipTo:      ['送付先名', 'お届け先', '配送先'],
+      // 月によっては 1 ファイルに送料まで入ってくるので、あれば一緒に読み取る
+      orderer:     ['注文者名', 'ご依頼主'],
+      size:        ['出荷サイズ', 'サイズ'],
+      packages:    ['出荷個口数', '出荷個口', '個口数', '口数'],
+      amount:      ['請求金額(税抜)', '請求金額（税抜）', '請求金額', '送料']
     }
   },
   {
@@ -209,13 +214,22 @@ var PRODUCT_RULES = [
   // not: 「コルセットファンデーション」のように商品名の一部が「セット」になるものを除外する
   { re: /セット/, not: /コルセット/, sku: 'BUNDLE', name: 'セット商品（親行）', type: 'BUNDLE', cost: 0 },
 
-  // --- Viváte BIJU System（美寿システム 1000ml / 仕入 2,000円） ---
+  // --- ビジュ システムの有償サンプル（100ml）。本体より先に判定する ---
+  { re: /サンプル.*ビジュ\s*システム|ビジュ\s*システム.*(有償)?サンプル/, sku: 'BIJU-SAMPLE',
+    name: 'ビバテ ビジュ システム（有償サンプル 100ml）', type: 'ITEM', cost: 550 },
+
+  // --- Viváte BIJU System（美寿システム 1000ml） ---
   { re: /ビジュ\s*システム\s*[1１]/, sku: 'BIJU-1', name: 'ビバテ ビジュ システム1', type: 'ITEM', cost: 2480 },
   { re: /ビジュ\s*システム\s*[2２]/, sku: 'BIJU-2', name: 'ビバテ ビジュ システム2', type: 'ITEM', cost: 2480 },
   { re: /ビジュ\s*システム\s*[3３]/, sku: 'BIJU-3', name: 'ビバテ ビジュ システム3', type: 'ITEM', cost: 2480 },
   { re: /ビジュ\s*システム\s*[4４]/, sku: 'BIJU-4', name: 'ビバテ ビジュ システム4', type: 'ITEM', cost: 2480 },
 
-  // --- 自由ヶ丘ライン（700ml）※原価未登録 ---
+  // --- 自由が丘ライン。容量の細かい方から順に判定する（サイズ指定なしは 700ml レフィル扱い） ---
+  { re: /自由[ヶが]丘.*トリートメント\s*プラス/, sku: 'JIYU-TMP-280', name: '自由が丘トリートメントプラス 280ml', type: 'ITEM', cost: 918 },
+  { re: /自由[ヶが]丘.*シャンプー\s*250\s*ml/i,     sku: 'JIYU-SP-250', name: '自由が丘シャンプー 250ml',     type: 'ITEM', cost: 650 },
+  { re: /自由[ヶが]丘.*トリートメント\s*250\s*ml/i, sku: 'JIYU-TM-250', name: '自由が丘トリートメント 250ml', type: 'ITEM', cost: 860 },
+  { re: /自由[ヶが]丘.*シャンプー\s*30\s*ml/i,      sku: 'JIYU-SP-30',  name: '自由が丘シャンプー 30ml',      type: 'ITEM', cost: 161 },
+  { re: /自由[ヶが]丘.*トリートメント\s*30\s*ml/i,  sku: 'JIYU-TM-30',  name: '自由が丘トリートメント 30ml',  type: 'ITEM', cost: 161 },
   { re: /自由[ヶが]丘.*シャンプー/,     sku: 'JIYU-SP-700', name: '自由が丘シャンプー レフィル 700ml',     type: 'ITEM', cost: 1760 },
   { re: /自由[ヶが]丘.*トリートメント/, sku: 'JIYU-TM-700', name: '自由が丘トリートメント レフィル 700ml', type: 'ITEM', cost: 1779 },
 
@@ -307,9 +321,10 @@ var PARTNER_RULES = [
  *
  * @return {{dept: string, partner: string, note: string}}
  */
-function classifyOrder_(orderNo, shipTo) {
+function classifyOrder_(orderNo, shipTo, orderer) {
   var no = normalizeText_(orderNo);
   var to = normalizeText_(shipTo);
+  var from = normalizeText_(orderer);
 
   var byPartner = function (text) {
     for (var i = 0; i < PARTNER_RULES.length; i++) {
@@ -333,8 +348,9 @@ function classifyOrder_(orderNo, shipTo) {
     return { dept: DEPT.VIVATE, partner: to, note: '' };
   }
 
-  // 4. 注文番号で分からなければ送付先名で判定する
-  hit = byPartner(to);
+  // 4. 注文番号で分からなければ、送付先名 → 注文者名 の順に見る
+  //    （SENSE から個人宅へ直送する注文は、注文者名にだけ店名が入る）
+  hit = byPartner(to) || byPartner(from);
   if (hit) return { dept: hit.dept, partner: hit.name, note: '' };
 
   // 5. どのルールにも当てはまらないものは 000共通 に入れ、要確認として印をつける
@@ -400,9 +416,13 @@ function buildOrderLines_(rows) {
     var no = normalizeText_(r.orderNo);
     if (no === '') return;
     if (!orders[no]) {
-      orders[no] = { orderNo: no, shipTo: normalizeText_(r.shipTo), itemCount: toNumber_(r.itemCount), lines: [] };
+      orders[no] = {
+        orderNo: no, shipTo: normalizeText_(r.shipTo), orderer: normalizeText_(r.orderer),
+        itemCount: toNumber_(r.itemCount), lines: []
+      };
       order.push(no);
     }
+    if (!orders[no].orderer) orders[no].orderer = normalizeText_(r.orderer);
     // 合計点数は全行同じ値が入っている想定。食い違う場合は大きい方を採用して印をつける
     var c = toNumber_(r.itemCount);
     if (c > orders[no].itemCount) {
@@ -418,7 +438,7 @@ function buildOrderLines_(rows) {
 
   order.forEach(function (no) {
     var o = orders[no];
-    var seg = classifyOrder_(no, o.shipTo);
+    var seg = classifyOrder_(no, o.shipTo, o.orderer);
     if (seg.note) issues.push({ kind: '部門判定', orderNo: no, detail: seg.note });
     var dept = seg.dept;
     if (o.itemCountConflict) {
@@ -498,7 +518,7 @@ function buildShipments_(rows) {
     var no = normalizeText_(r.orderNo);
     if (no === '') return;
     var shipTo = normalizeText_(r.shipTo);
-    var seg = classifyOrder_(no, shipTo);
+    var seg = classifyOrder_(no, shipTo, normalizeText_(r.orderer));
     var pair = normalizeShippingPair_(r.col6, r.col7);
 
     if (pair.swapped) {
@@ -1056,7 +1076,11 @@ function parseFile_(file) {
         orderNo: normalizeText_(get(row, 'orderNo')),
         productName: normalizeText_(get(row, 'productName')),
         itemCount: get(row, 'itemCount'),
-        shipTo: normalizeText_(get(row, 'shipTo'))
+        shipTo: normalizeText_(get(row, 'shipTo')),
+        orderer: normalizeText_(get(row, 'orderer')),
+        size: normalizeText_(get(row, 'size')),
+        col6: get(row, 'packages'),
+        col7: get(row, 'amount')
       });
     } else {
       rows.push({
@@ -1143,14 +1167,50 @@ function importFile_(file) {
 
   appendRows_(sheetName, rows);
 
+  // 受注明細 CSV に送料まで入っている月がある。入っていれば送料側にも取り込む
+  var extraShip = 0;
+  if (parsed.kind === 'ORDER') {
+    extraShip = importShippingFromOrderRows_(parsed.rows, ym, file.getName(), stamp);
+  }
+
   return {
     kind: parsed.kind === 'ORDER' ? '受注明細' : '送料',
     ym: ym,
     read: parsed.readCount,
-    added: rows.length,
+    added: rows.length + extraShip,
     skipped: skipped,
-    note: note
+    note: note + (extraShip ? ' / 同じファイルから送料 ' + extraShip + ' 件も取り込みました' : '')
   };
+}
+
+/**
+ * 受注明細のファイルに送料の列が入っている場合、注文ごとに 1 件だけ送料 RAW へ取り込む。
+ * （同じ注文の行すべてに同じ送料が繰り返し入っているため、1 件に畳む）
+ * @return {number} 追加した件数
+ */
+function importShippingFromOrderRows_(rows, ym, fileName, stamp) {
+  var byOrder = {};
+  var order = [];
+  rows.forEach(function (r) {
+    if (toNumber_(r.col7) <= 0 && toNumber_(r.col6) <= 0) return;   // 送料の記載なし
+    if (byOrder[r.orderNo]) return;
+    byOrder[r.orderNo] = r;
+    order.push(r.orderNo);
+  });
+  if (!order.length) return 0;
+
+  var known = existingHashes_(SHEETS.RAW_SHIP);
+  var out = [];
+  order.forEach(function (no) {
+    var r = byOrder[no];
+    var hash = rowHash_([[ym, no, r.shipTo, r.size, r.col6, r.col7].join('|'), 1]);
+    if (known[hash]) return;
+    known[hash] = true;
+    out.push([ym, no, r.orderer, r.shipTo, r.size, r.col6, r.col7, fileName, stamp, hash]);
+  });
+
+  appendRows_(SHEETS.RAW_SHIP, out);
+  return out.length;
 }
 
 // ==========================================================================

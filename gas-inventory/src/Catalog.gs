@@ -36,13 +36,22 @@ var PRODUCT_RULES = [
   // not: 「コルセットファンデーション」のように商品名の一部が「セット」になるものを除外する
   { re: /セット/, not: /コルセット/, sku: 'BUNDLE', name: 'セット商品（親行）', type: 'BUNDLE', cost: 0 },
 
-  // --- Viváte BIJU System（美寿システム 1000ml / 仕入 2,000円） ---
+  // --- ビジュ システムの有償サンプル（100ml）。本体より先に判定する ---
+  { re: /サンプル.*ビジュ\s*システム|ビジュ\s*システム.*(有償)?サンプル/, sku: 'BIJU-SAMPLE',
+    name: 'ビバテ ビジュ システム（有償サンプル 100ml）', type: 'ITEM', cost: 550 },
+
+  // --- Viváte BIJU System（美寿システム 1000ml） ---
   { re: /ビジュ\s*システム\s*[1１]/, sku: 'BIJU-1', name: 'ビバテ ビジュ システム1', type: 'ITEM', cost: 2480 },
   { re: /ビジュ\s*システム\s*[2２]/, sku: 'BIJU-2', name: 'ビバテ ビジュ システム2', type: 'ITEM', cost: 2480 },
   { re: /ビジュ\s*システム\s*[3３]/, sku: 'BIJU-3', name: 'ビバテ ビジュ システム3', type: 'ITEM', cost: 2480 },
   { re: /ビジュ\s*システム\s*[4４]/, sku: 'BIJU-4', name: 'ビバテ ビジュ システム4', type: 'ITEM', cost: 2480 },
 
-  // --- 自由ヶ丘ライン（700ml）※原価未登録 ---
+  // --- 自由が丘ライン。容量の細かい方から順に判定する（サイズ指定なしは 700ml レフィル扱い） ---
+  { re: /自由[ヶが]丘.*トリートメント\s*プラス/, sku: 'JIYU-TMP-280', name: '自由が丘トリートメントプラス 280ml', type: 'ITEM', cost: 918 },
+  { re: /自由[ヶが]丘.*シャンプー\s*250\s*ml/i,     sku: 'JIYU-SP-250', name: '自由が丘シャンプー 250ml',     type: 'ITEM', cost: 650 },
+  { re: /自由[ヶが]丘.*トリートメント\s*250\s*ml/i, sku: 'JIYU-TM-250', name: '自由が丘トリートメント 250ml', type: 'ITEM', cost: 860 },
+  { re: /自由[ヶが]丘.*シャンプー\s*30\s*ml/i,      sku: 'JIYU-SP-30',  name: '自由が丘シャンプー 30ml',      type: 'ITEM', cost: 161 },
+  { re: /自由[ヶが]丘.*トリートメント\s*30\s*ml/i,  sku: 'JIYU-TM-30',  name: '自由が丘トリートメント 30ml',  type: 'ITEM', cost: 161 },
   { re: /自由[ヶが]丘.*シャンプー/,     sku: 'JIYU-SP-700', name: '自由が丘シャンプー レフィル 700ml',     type: 'ITEM', cost: 1760 },
   { re: /自由[ヶが]丘.*トリートメント/, sku: 'JIYU-TM-700', name: '自由が丘トリートメント レフィル 700ml', type: 'ITEM', cost: 1779 },
 
@@ -134,9 +143,10 @@ var PARTNER_RULES = [
  *
  * @return {{dept: string, partner: string, note: string}}
  */
-function classifyOrder_(orderNo, shipTo) {
+function classifyOrder_(orderNo, shipTo, orderer) {
   var no = normalizeText_(orderNo);
   var to = normalizeText_(shipTo);
+  var from = normalizeText_(orderer);
 
   var byPartner = function (text) {
     for (var i = 0; i < PARTNER_RULES.length; i++) {
@@ -160,8 +170,9 @@ function classifyOrder_(orderNo, shipTo) {
     return { dept: DEPT.VIVATE, partner: to, note: '' };
   }
 
-  // 4. 注文番号で分からなければ送付先名で判定する
-  hit = byPartner(to);
+  // 4. 注文番号で分からなければ、送付先名 → 注文者名 の順に見る
+  //    （SENSE から個人宅へ直送する注文は、注文者名にだけ店名が入る）
+  hit = byPartner(to) || byPartner(from);
   if (hit) return { dept: hit.dept, partner: hit.name, note: '' };
 
   // 5. どのルールにも当てはまらないものは 000共通 に入れ、要確認として印をつける

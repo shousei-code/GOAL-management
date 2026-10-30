@@ -33,9 +33,13 @@ function buildOrderLines_(rows) {
     var no = normalizeText_(r.orderNo);
     if (no === '') return;
     if (!orders[no]) {
-      orders[no] = { orderNo: no, shipTo: normalizeText_(r.shipTo), itemCount: toNumber_(r.itemCount), lines: [] };
+      orders[no] = {
+        orderNo: no, shipTo: normalizeText_(r.shipTo), orderer: normalizeText_(r.orderer),
+        itemCount: toNumber_(r.itemCount), lines: []
+      };
       order.push(no);
     }
+    if (!orders[no].orderer) orders[no].orderer = normalizeText_(r.orderer);
     // 合計点数は全行同じ値が入っている想定。食い違う場合は大きい方を採用して印をつける
     var c = toNumber_(r.itemCount);
     if (c > orders[no].itemCount) {
@@ -51,7 +55,7 @@ function buildOrderLines_(rows) {
 
   order.forEach(function (no) {
     var o = orders[no];
-    var seg = classifyOrder_(no, o.shipTo);
+    var seg = classifyOrder_(no, o.shipTo, o.orderer);
     if (seg.note) issues.push({ kind: '部門判定', orderNo: no, detail: seg.note });
     var dept = seg.dept;
     if (o.itemCountConflict) {
@@ -131,7 +135,7 @@ function buildShipments_(rows) {
     var no = normalizeText_(r.orderNo);
     if (no === '') return;
     var shipTo = normalizeText_(r.shipTo);
-    var seg = classifyOrder_(no, shipTo);
+    var seg = classifyOrder_(no, shipTo, normalizeText_(r.orderer));
     var pair = normalizeShippingPair_(r.col6, r.col7);
 
     if (pair.swapped) {

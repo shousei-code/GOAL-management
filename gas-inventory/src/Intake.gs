@@ -58,12 +58,48 @@ function importFile_(file) {
 
   appendRows_(sheetName, rows);
 
+  // 受注明細 CSV に送料まで入っている月がある。入っていれば送料側にも取り込む
+  var extraShip = 0;
+  if (parsed.kind === 'ORDER') {
+    extraShip = importShippingFromOrderRows_(parsed.rows, ym, file.getName(), stamp);
+  }
+
   return {
     kind: parsed.kind === 'ORDER' ? '受注明細' : '送料',
     ym: ym,
     read: parsed.readCount,
-    added: rows.length,
+    added: rows.length + extraShip,
     skipped: skipped,
-    note: note
+    note: note + (extraShip ? ' / 同じファイルから送料 ' + extraShip + ' 件も取り込みました' : '')
   };
+}
+
+/**
+ * 受注明細のファイルに送料の列が入っている場合、注文ごとに 1 件だけ送料 RAW へ取り込む。
+ * （同じ注文の行すべてに同じ送料が繰り返し入っているため、1 件に畳む）
+ * @return {number} 追加した件数
+ */
+function importShippingFromOrderRows_(rows, ym, fileName, stamp) {
+  var byOrder = {};
+  var order = [];
+  rows.forEach(function (r) {
+    if (toNumber_(r.col7) <= 0 && toNumber_(r.col6) <= 0) return;   // 送料の記載なし
+    if (byOrder[r.orderNo]) return;
+    byOrder[r.orderNo] = r;
+    order.push(r.orderNo);
+  });
+  if (!order.length) return 0;
+
+  var known = existingHashes_(SHEETS.RAW_SHIP);
+  var out = [];
+  order.forEach(function (no) {
+    var r = byOrder[no];
+    var hash = rowHash_([[ym, no, r.shipTo, r.size, r.col6, r.col7].join('|'), 1]);
+    if (known[hash]) return;
+    known[hash] = true;
+    out.push([ym, no, r.orderer, r.shipTo, r.size, r.col6, r.col7, fileName, stamp, hash]);
+  });
+
+  appendRows_(SHEETS.RAW_SHIP, out);
+  return out.length;
 }

@@ -131,7 +131,11 @@ function parseFile_(file) {
         orderNo: normalizeText_(get(row, 'orderNo')),
         productName: normalizeText_(get(row, 'productName')),
         itemCount: get(row, 'itemCount'),
-        shipTo: normalizeText_(get(row, 'shipTo'))
+        shipTo: normalizeText_(get(row, 'shipTo')),
+        orderer: normalizeText_(get(row, 'orderer')),
+        size: normalizeText_(get(row, 'size')),
+        col6: get(row, 'packages'),
+        col7: get(row, 'amount')
       });
     } else {
       rows.push({

@@ -47,7 +47,16 @@ check('サンプル100ml SP', sku('サンプル　ビバテ シャンプー100ml
 check('サンプル100ml TM', sku('サンプル　ビバテ トリートメント100ml'), 'TM-100');
 check('お試し単品100ml', sku('お試しサイズ｜Vivte H(ビバテ) リディームシャンプー100ml'), 'SP-100');
 check('スカルプブラシ', sku('シャンプーソムリエ スカルプブラシ　7,480円→税込 6,800円'), 'BRUSH');
-check('自由ヶ丘シャンプー', sku('自由ヶ丘シャンプーリフィル（700ml）「顔まで洗える」'), 'JIYU-SP-700');
+check('自由ヶ丘シャンプー（サイズ指定なし→700ml）', sku('自由ヶ丘シャンプーリフィル（700ml）「顔まで洗える」'), 'JIYU-SP-700');
+check('自由が丘シャンプー 250ml', sku('自由が丘シャンプー２５０ml'), 'JIYU-SP-250');
+check('自由が丘トリートメント 250ml', sku('自由が丘トリートメント２５０ml'), 'JIYU-TM-250');
+check('自由が丘トリートメントプラス', sku('自由が丘トリートメントプラス'), 'JIYU-TMP-280');
+check('自由が丘トリートメント 700ml リフィル', sku('自由が丘トリートメント 700ml 　リフィル'), 'JIYU-TM-700');
+check('ビジュシステムの有償サンプルは 550 円の別 SKU',
+  sku('サンプル　ビバテ ビジュ システム2'), 'BIJU-SAMPLE');
+check('有償サンプルの原価', matchProduct_('サンプル　ビバテ ビジュ システム2').cost, 550);
+check('自由が丘3点セットは親行',
+  type('【自由が丘シャンプー250ml】＋【自由が丘トリートメント250ml】＋【自由が丘トリートメントプラス280g】セット販売'), 'BUNDLE');
 
 check('セット親行は BUNDLE', type('Vivte H(ビバテ）シャンプー＆トリートメント1000mlセット【詰替用】10%OFF／送料無料'), 'BUNDLE');
 check('100mlセット親行も BUNDLE', type('【10%OFF】お試しサイズ｜Vivte H(ビバテ) シャンプー・トリートメント100mlセット'), 'BUNDLE');
@@ -72,6 +81,10 @@ check('koujitsu は 004Vivate', classifyOrder_('koujitsu', '株式会社koujitsu
 check('LOUNGE は 008BIJU',
   classifyOrder_('LOUNGE Hair&Grooming', 'LOUNGE Hair&Grooming つつじヶ丘店').dept, DEPT.BIJU);
 check('未登録の取引先は 000共通', classifyOrder_('謎の商店', '謎の商店').dept, DEPT.COMMON);
+check('送付先が個人でも注文者名が SENSE なら 003SENSE',
+  classifyOrder_('20268141345', '一戸 和巳', 'SENSE   beauty salon').dept, DEPT.SENSE);
+check('注文番号が数字の羅列でも送付先で判定できる',
+  classifyOrder_('wwwww1', 'THREE by KEEP').dept, DEPT.THREE);
 check('000共通に入れたら注意書きがつく', classifyOrder_('謎の商店', '謎の商店').note !== '', true);
 check('判定できなければ 000共通', classifyOrder_('', '').dept, DEPT.COMMON);
 
