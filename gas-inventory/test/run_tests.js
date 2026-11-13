@@ -212,9 +212,11 @@ check('原価は数量どおり', lineOrder.lines[0].cost, 5 * 2480);
 
 section('販売チャネルの割り当て');
 check('influencer は 004Vivate', classifyOrder_('influencer-1', '個人 A').dept, DEPT.VIVATE);
-check('influencer には印がつく', classifyOrder_('influencer-1', '個人 A').note !== '', true);
+check('influencer は確定なので印をつけない', classifyOrder_('influencer-1', '個人 A').note, '');
 check('sample は 004Vivate', classifyOrder_('Vivte　sample1', '個人 B').dept, DEPT.VIVATE);
+check('sample も確定なので印をつけない', classifyOrder_('Vivte　sample1', '個人 B').note, '');
 check('8桁は 004Vivate', classifyOrder_('10001980', '個人 C').dept, DEPT.VIVATE);
+check('8桁は未確認なので印がつく', classifyOrder_('10001980', '個人 C').note !== '', true);
 check('4桁は印がつかない', classifyOrder_('1660', '個人 D').note, '');
 
 section('年月の判定');

@@ -202,14 +202,15 @@ function isJiyugaokaSku_(sku) {
 }
 
 /**
- * 注文番号の形で分かる販売チャネル。いずれも 004Vivate に入れたうえで印をつけます。
+ * 注文番号の形で分かる販売チャネル。いずれも 004Vivate に入れます。
  * 別部門にしたい場合はここの dept を変えてください。
+ * note が空でないものは「要確認」シートに印がつきます。
  */
 var CHANNEL_RULES = [
-  { re: /^influencer/i, dept: DEPT.VIVATE,
-    note: 'インフルエンサー向け発送として 004Vivate に入れています（販促費扱いにするか確認してください）' },
-  { re: /sample/i,      dept: DEPT.VIVATE,
-    note: 'サンプル発送として 004Vivate に入れています（販促費扱いにするか確認してください）' },
+  // インフルエンサー発送・サンプル発送は 004Vivate のままで確定（2026-11 確認済み）
+  { re: /^influencer/i, dept: DEPT.VIVATE, note: '' },
+  { re: /sample/i,      dept: DEPT.VIVATE, note: '' },
+  // 8 桁の注文番号はどの販売チャネルか未確認のため、印をつけたまま 004Vivate に入れている
   { re: /^\d{8}$/,      dept: DEPT.VIVATE,
     note: '8桁の注文番号です。別チャネルの EC として 004Vivate に入れています（部門を確認してください）' }
 ];
