@@ -216,7 +216,10 @@ check('influencer は確定なので印をつけない', classifyOrder_('influen
 check('sample は 004Vivate', classifyOrder_('Vivte　sample1', '個人 B').dept, DEPT.VIVATE);
 check('sample も確定なので印をつけない', classifyOrder_('Vivte　sample1', '個人 B').note, '');
 check('8桁は 004Vivate', classifyOrder_('10001980', '個人 C').dept, DEPT.VIVATE);
-check('8桁は未確認なので印がつく', classifyOrder_('10001980', '個人 C').note !== '', true);
+check('8桁も確定なので印をつけない', classifyOrder_('10001980', '個人 C').note, '');
+check('8桁でも自由が丘だけなら 009',
+  buildOrderLines_([{ orderNo: '10001977', sku: 'A_010', productName: '自由が丘シャンプー 700ml リフィル', itemCount: 1, shipTo: '個人 E' }], 'LINE').lines[0].segment,
+  DEPT.JIYU);
 check('4桁は印がつかない', classifyOrder_('1660', '個人 D').note, '');
 
 section('年月の判定');

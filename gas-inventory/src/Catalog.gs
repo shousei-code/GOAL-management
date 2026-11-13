@@ -207,13 +207,14 @@ function isJiyugaokaSku_(sku) {
  * note が空でないものは「要確認」シートに印がつきます。
  */
 var CHANNEL_RULES = [
-  // インフルエンサー発送・サンプル発送は 004Vivate のままで確定（2026-11 確認済み）
-  { re: /^influencer/i, dept: DEPT.VIVATE, note: '' },
-  { re: /sample/i,      dept: DEPT.VIVATE, note: '' },
-  // 8 桁の注文番号はどの販売チャネルか未確認のため、印をつけたまま 004Vivate に入れている
-  { re: /^\d{8}$/,      dept: DEPT.VIVATE,
-    note: '8桁の注文番号です。別チャネルの EC として 004Vivate に入れています（部門を確認してください）' }
+  // いずれも 004Vivate で確定（2026-11 確認済み）
+  { re: /^influencer/i, dept: DEPT.VIVATE, note: '' },   // インフルエンサー発送
+  { re: /sample/i,      dept: DEPT.VIVATE, note: '' },   // サンプル発送
+  { re: /^\d{8}$/,      dept: DEPT.VIVATE, note: '' }    // 8 桁の注文番号（別チャネルの EC）
 ];
+
+// ※ 8 桁の注文でも、商品がすべて自由が丘シリーズなら 009自由が丘 に振り替わります
+//    （ブランド単位の部門が優先。10001974 / 10001975 / 10001977 がこれに当たります）
 
 /**
  * 注文番号（＋送付先名）から部門を判定する。
