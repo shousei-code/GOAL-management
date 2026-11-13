@@ -75,8 +75,68 @@ var PRODUCT_RULES = [
   { re: /ハリトス|HARITHOTH/i,               sku: 'HARITHOTH', name: 'ハリトス ファンデーション',         type: 'ITEM', cost: 6000 }
 ];
 
-/** 商品名から商品マスタの 1 件を引く。該当なしは null */
-function matchProduct_(rawName) {
+/**
+ * 受注システムの「品番（明細）」から商品を引くための対応表。
+ * 商品名のゆらぎに左右されないので、品番がある月はこちらを優先します。
+ * 新しい品番が出てきたら 1 行足してください（「要確認」シートに未登録として出ます）。
+ */
+var SKU_CODES = {
+  // Viváte BIJU System（1000ml）
+  'biju1000ml-1': 'BIJU-1',
+  'biju1000ml-2': 'BIJU-2',
+  'biju1000ml-3': 'BIJU-3',
+  'biju1000ml-4': 'BIJU-4',
+  // Viváte H 詰替用（1000ml）
+  'vivate-sh1000ml': 'SP-1000',
+  'vivate-tr1000ml': 'TM-1000',
+  // Viváte H 本体（300ml）
+  'vivate-sh': 'SP-300',
+  'vivate-tr': 'TM-300',
+  // ビジュケアミルク（100ml）
+  'vivate-milk': 'MILK-100',
+  // お試し・サンプル（100ml）
+  'vivate sample - sp100ml': 'SP-100',
+  'vivate sample - tr100ml': 'TM-100',
+  // 他社・仕入商品
+  'shampoosommelierbrush': 'BRUSH',
+  'harithoth': 'HARITHOTH',
+  // 自由が丘シリーズ
+  'a_010': 'JIYU-SP-700',
+  'jygtrr1': 'JIYU-TM-700',
+  'jtr1': 'JIYU-TM-250',
+  // セット商品のページ（親行）。中身が別行に並ぶので原価は子行で計上する
+  'set_vivate_sp_tm_1000ml_bigsize': 'BUNDLE',
+  'set_vivate100ml-travel_size': 'BUNDLE',
+  'set_vivate_milk100ml-travel_size': 'BUNDLE',
+  'vivate-sp_tr_milk_3set': 'BUNDLE',
+  'vivate-set': 'BUNDLE',
+  // 販促物
+  'pamphlet': 'PROMO-PAMPHLET',
+  'pamphlet2': 'PROMO-PAMPHLET',
+  'milk-pamphlet': 'PROMO-PAMPHLET'
+};
+
+/** SKU -> 商品マスタの 1 件（PRODUCT_RULES から引けるようにした索引） */
+function productBySku_(sku) {
+  for (var i = 0; i < PRODUCT_RULES.length; i++) {
+    if (PRODUCT_RULES[i].sku === sku) return PRODUCT_RULES[i];
+  }
+  return null;
+}
+
+/**
+ * 商品を引く。品番があればそれを優先し、無ければ商品名から判定する。
+ * @param {string} rawName 商品名
+ * @param {string=} code   品番（明細）。無ければ省略
+ * @return {Object|null}
+ */
+function matchProduct_(rawName, code) {
+  var key = normalizeText_(code).toLowerCase();
+  if (key && SKU_CODES[key]) {
+    var byCode = productBySku_(SKU_CODES[key]);
+    if (byCode) return byCode;
+  }
+
   var name = normalizeText_(rawName).replace(/\s+/g, ' ');
   for (var i = 0; i < PRODUCT_RULES.length; i++) {
     var rule = PRODUCT_RULES[i];
@@ -142,6 +202,19 @@ function isJiyugaokaSku_(sku) {
 }
 
 /**
+ * 注文番号の形で分かる販売チャネル。いずれも 004Vivate に入れたうえで印をつけます。
+ * 別部門にしたい場合はここの dept を変えてください。
+ */
+var CHANNEL_RULES = [
+  { re: /^influencer/i, dept: DEPT.VIVATE,
+    note: 'インフルエンサー向け発送として 004Vivate に入れています（販促費扱いにするか確認してください）' },
+  { re: /sample/i,      dept: DEPT.VIVATE,
+    note: 'サンプル発送として 004Vivate に入れています（販促費扱いにするか確認してください）' },
+  { re: /^\d{8}$/,      dept: DEPT.VIVATE,
+    note: '8桁の注文番号です。別チャネルの EC として 004Vivate に入れています（部門を確認してください）' }
+];
+
+/**
  * 注文番号（＋送付先名）から部門を判定する。
  *
  * ※ 005AGT / 006CP旗の台 / 007CP高田 には、この受注データからは何も入りません
@@ -166,23 +239,31 @@ function classifyOrder_(orderNo, shipTo, orderer) {
   var hit = byPartner(no);
   if (hit) return { dept: hit.dept, partner: hit.name, note: '' };
 
-  // 2. 5 桁＝カラープラス向け。自社店舗宛も含めてすべて 008BIJU（卸）
+  // 2. 販促・サンプル・別番号帯の EC。いずれも Vivate の販売活動なので 004Vivate に入れ、
+  //    判断を変えられるように「要確認」へ印をつける
+  for (var c = 0; c < CHANNEL_RULES.length; c++) {
+    if (CHANNEL_RULES[c].re.test(no)) {
+      return { dept: CHANNEL_RULES[c].dept, partner: to || no, note: CHANNEL_RULES[c].note };
+    }
+  }
+
+  // 3. 5 桁＝カラープラス向け。自社店舗宛も含めてすべて 008BIJU（卸）
   if (/^\d{5}$/.test(no)) {
     var note = /カラープラス/.test(to) ? '' : '5桁だが送付先が「カラープラス」ではありません';
     return { dept: DEPT.BIJU, partner: to, note: note };
   }
 
-  // 3. 4 桁＝Vivate の EC（BtoC）
+  // 4. 4 桁＝Vivate の EC（BtoC）
   if (/^\d{4}$/.test(no)) {
     return { dept: DEPT.VIVATE, partner: to, note: '' };
   }
 
-  // 4. 注文番号で分からなければ、送付先名 → 注文者名 の順に見る
+  // 5. 注文番号で分からなければ、送付先名 → 注文者名 の順に見る
   //    （SENSE から個人宅へ直送する注文は、注文者名にだけ店名が入る）
   hit = byPartner(to) || byPartner(from);
   if (hit) return { dept: hit.dept, partner: hit.name, note: '' };
 
-  // 5. どのルールにも当てはまらないものは 000共通 に入れ、要確認として印をつける
+  // 6. どのルールにも当てはまらないものは 000共通 に入れ、要確認として印をつける
   return {
     dept: DEPT.COMMON,
     partner: to || no,

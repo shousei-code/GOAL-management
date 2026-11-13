@@ -188,6 +188,42 @@ const mismatch = aggregate_(
 check('明細にあって送料に無い', mismatch.issues.some((i) => i.kind === '送料なし' && i.orderNo === '9999'), true);
 check('送料にあって明細に無い', mismatch.issues.some((i) => i.kind === '明細なし' && i.orderNo === '8888'), true);
 
+section('品番（明細）による商品判定');
+check('品番が最優先される', matchProduct_('まったく違う名前', 'BIJU1000ml-2').sku, 'BIJU-2');
+check('大文字小文字は無視する', matchProduct_('', 'biju1000ml-3').sku, 'BIJU-3');
+check('セット商品の品番は親行', matchProduct_('', 'set_vivate100ml-travel_size').type, 'BUNDLE');
+check('パンフレットの品番は販促物', matchProduct_('', 'milk-pamphlet').type, 'PROMO');
+check('自由が丘700mlの品番', matchProduct_('', 'A_010').sku, 'JIYU-SP-700');
+check('未登録の品番なら商品名で判定', matchProduct_('ビバテ ビジュ システム1', 'unknown-code').sku, 'BIJU-1');
+
+section('明細ごとの数量（LINE モード）');
+const lineOrder = buildOrderLines_([
+  { orderNo: 'sense20260930', sku: 'BIJU1000ml-1', productName: 'ビバテ ビジュ システム1', itemCount: 5, shipTo: 'SENSE   beauty salon' },
+  { orderNo: 'sense20260930', sku: 'BIJU1000ml-2', productName: 'ビバテ ビジュ システム2', itemCount: 1, shipTo: 'SENSE   beauty salon' },
+  { orderNo: 'sense20260930', sku: 'set_vivate_sp_tm_1000ml_bigsize', productName: 'セット', itemCount: 4, shipTo: 'SENSE   beauty salon' },
+  { orderNo: 'sense20260930', sku: 'vivate-sh1000ml', productName: 'ビバテ リディームシャンプー 詰替用', itemCount: 4, shipTo: 'SENSE   beauty salon' },
+  { orderNo: 'sense20260930', sku: 'vivate-tr1000ml', productName: 'ビバテ リワードトリートメント 詰替用', itemCount: 4, shipTo: 'SENSE   beauty salon' }
+], 'LINE');
+check('明細の数量をそのまま使う', lineOrder.lines.map((l) => l.qty), [5, 1, 4, 4]);
+check('すべて確定扱い', lineOrder.lines.every((l) => l.fixed === '確定'), true);
+check('セット親行は数量に数えない', lineOrder.lines.length, 4);
+check('推定不可は出ない', lineOrder.issues.some((i) => i.kind === '数量推定不可'), false);
+check('原価は数量どおり', lineOrder.lines[0].cost, 5 * 2480);
+
+section('販売チャネルの割り当て');
+check('influencer は 004Vivate', classifyOrder_('influencer-1', '個人 A').dept, DEPT.VIVATE);
+check('influencer には印がつく', classifyOrder_('influencer-1', '個人 A').note !== '', true);
+check('sample は 004Vivate', classifyOrder_('Vivte　sample1', '個人 B').dept, DEPT.VIVATE);
+check('8桁は 004Vivate', classifyOrder_('10001980', '個人 C').dept, DEPT.VIVATE);
+check('4桁は印がつかない', classifyOrder_('1660', '個人 D').note, '');
+
+section('年月の判定');
+check('年が無い「10月」は基準日の年', extractYearMonth_('10月_受注明細.csv', new Date(2026, 10, 13)), '2026-10');
+check('基準日より先の月は前年', extractYearMonth_('12月_受注明細.csv', new Date(2027, 0, 5)), '2026-12');
+check('出荷日から年月を決める',
+  yearMonthFromShipDates_([{ shipDate: '2026/10/26' }, { shipDate: '2026/10/1' }, { shipDate: '2026/11/2' }]),
+  '2026-10');
+
 section('自由が丘シリーズは独立部門');
 const jiyuOnly = buildOrderLines_([
   { orderNo: '10001974', productName: '【自由が丘シャンプー250ml】＋【自由が丘トリートメント250ml】＋【自由が丘トリートメントプラス280g】セット販売', itemCount: 3, shipTo: '個人 A' },

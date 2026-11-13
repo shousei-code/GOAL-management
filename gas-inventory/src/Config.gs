@@ -53,9 +53,26 @@ var SHEETS = {
  */
 var FORMATS = [
   {
-    id: 'order_detail',
+    // 2026-10 以降の形式。明細行ごとに品番と数量が入っているので推定が不要
+    id: 'order_detail_line',
     kind: 'ORDER',
-    match: { headers: [['注文番号'], ['商品名'], ['商品点数', '点数', '数量']] },
+    quantityMode: 'LINE',
+    match: { headers: [['注文番号'], ['品名（明細）', '品名(明細)'], ['数量（明細）', '数量(明細)']] },
+    columns: {
+      orderNo:     ['注文番号', '受注番号', 'Order ID'],
+      sku:         ['品番（明細）', '品番(明細)', '品番', 'SKU'],
+      productName: ['品名（明細）', '品名(明細)', '品名', '商品名'],
+      itemCount:   ['数量（明細）', '数量(明細)'],
+      shipTo:      ['送付先名', 'お届け先', '配送先'],
+      orderer:     ['注文者名', 'ご依頼主']
+    }
+  },
+  {
+    // 2026-09 までの形式。「商品点数」が注文単位の合計なので数量を推定する
+    id: 'order_detail_total',
+    kind: 'ORDER',
+    quantityMode: 'ORDER',
+    match: { headers: [['注文番号'], ['商品名'], ['商品点数', '点数']] },
     columns: {
       orderNo:     ['注文番号', '受注番号', 'Order ID'],
       productName: ['商品名', '品名', 'タイトル'],

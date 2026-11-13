@@ -71,23 +71,28 @@ function classifyFile(file) {
     return -1;
   };
   const body = table.slice(hRow + 1).filter((r) => r.join('') !== '');
-  const ym = ymOpt || extractYearMonth_(path.basename(file));
-  if (!ym) throw new Error(`年月を判定できません（ファイル名に年月が必要です）: ${file}`);
+  const nameCol = col('品名（明細）', '品名(明細)', '商品名', '品名');
+  const lineQtyCol = col('数量（明細）', '数量(明細)');
 
-  // 商品名の列があれば受注明細。無ければ送料
-  if (col('商品名', '品名') >= 0) {
+  // 品名の列があれば受注明細。無ければ送料
+  if (nameCol >= 0) {
     const c = {
-      orderNo: col('注文番号'), productName: col('商品名', '品名'),
-      itemCount: col('商品点数', '点数', '数量'), shipTo: col('送付先名', 'お届け先'),
+      orderNo: col('注文番号'), sku: col('品番（明細）', '品番(明細)', '品番', 'SKU'),
+      productName: nameCol,
+      itemCount: lineQtyCol >= 0 ? lineQtyCol : col('商品点数', '点数', '数量'),
+      shipTo: col('送付先名', 'お届け先'),
       orderer: col('注文者名', 'ご依頼主'), size: col('出荷サイズ'),
       packages: col('出荷個口数', '出荷個口', '個口数'),
       amount: col('請求金額(税抜)', '請求金額（税抜）', '請求金額')
     };
     const at = (r, k) => (c[k] >= 0 ? r[c[k]] : '');
+    const ym = ymOpt || extractYearMonth_(path.basename(file));
+    if (!ym) throw new Error(`年月を判定できません。--ym 2026-10 のように指定してください: ${file}`);
     return {
       kind: 'DETAIL', file, ym,
+      quantityMode: lineQtyCol >= 0 ? 'LINE' : 'ORDER',
       rows: body.filter((r) => normalizeText_(at(r, 'orderNo')) !== '').map((r) => ({
-        orderNo: at(r, 'orderNo'), productName: at(r, 'productName'),
+        orderNo: at(r, 'orderNo'), sku: at(r, 'sku'), productName: at(r, 'productName'),
         itemCount: at(r, 'itemCount'), shipTo: at(r, 'shipTo'), orderer: at(r, 'orderer'),
         size: at(r, 'size'), col6: at(r, 'packages'), col7: at(r, 'amount')
       }))
@@ -98,23 +103,28 @@ function classifyFile(file) {
     orderNo: col('注文番号'), orderer: col('注文者名', 'ご依頼主'),
     shipTo: col('送付先名', 'お届け先'), size: col('出荷サイズ'),
     packages: col('出荷個口数', '出荷個口', '個口数'),
-    amount: col('請求金額(税抜)', '請求金額（税抜）', '請求金額')
+    amount: col('請求金額(税抜)', '請求金額（税抜）', '請求金額'),
+    shipDate: col('出荷日', '発送日')
   };
   const at = (r, k) => (c[k] >= 0 ? r[c[k]] : '');
-  return {
-    kind: 'SHIPPING', file, ym,
-    rows: body.filter((r) => normalizeText_(at(r, 'orderNo')) !== '').map((r) => ({
-      orderNo: at(r, 'orderNo'), orderer: at(r, 'orderer'), shipTo: at(r, 'shipTo'),
-      size: at(r, 'size'), col6: at(r, 'packages'), col7: at(r, 'amount')
-    }))
-  };
+  const rows = body.filter((r) => normalizeText_(at(r, 'orderNo')) !== '').map((r) => ({
+    orderNo: at(r, 'orderNo'), orderer: at(r, 'orderer'), shipTo: at(r, 'shipTo'),
+    size: at(r, 'size'), col6: at(r, 'packages'), col7: at(r, 'amount'),
+    shipDate: at(r, 'shipDate')
+  }));
+
+  // 送料ファイルは出荷日から年月を決める（ファイル名に年が無くても正しく分かる）
+  const ym = ymOpt || yearMonthFromShipDates_(rows) || extractYearMonth_(path.basename(file));
+  if (!ym) throw new Error(`年月を判定できません。--ym 2026-10 のように指定してください: ${file}`);
+  return { kind: 'SHIPPING', file, ym, rows };
 }
 
 // --- ファイルを年月ごとに仕分ける ---
 const months = {};
 files.forEach((f) => {
   const parsed = classifyFile(f);
-  if (!months[parsed.ym]) months[parsed.ym] = { detail: [], ship: [] };
+  if (!months[parsed.ym]) months[parsed.ym] = { detail: [], ship: [], mode: 'ORDER' };
+  if (parsed.quantityMode === 'LINE') months[parsed.ym].mode = 'LINE';
   if (parsed.kind === 'DETAIL') {
     months[parsed.ym].detail = months[parsed.ym].detail.concat(parsed.rows);
     // 受注明細に送料が入っている月は、そこからも送料を拾う（注文ごとに 1 件）
@@ -128,7 +138,8 @@ files.forEach((f) => {
   } else {
     months[parsed.ym].ship = months[parsed.ym].ship.concat(parsed.rows);
   }
-  console.log(`読み込み: ${path.basename(f)}  ->  ${parsed.ym} / ${parsed.kind} / ${parsed.rows.length} 行`);
+  const modeLabel = parsed.quantityMode === 'LINE' ? ' / 明細ごとの数量あり' : '';
+  console.log(`読み込み: ${path.basename(f)}  ->  ${parsed.ym} / ${parsed.kind} / ${parsed.rows.length} 行${modeLabel}`);
 });
 
 const num = (n) => (n === '' || n === null ? '' : Number(n).toLocaleString('ja-JP'));
@@ -157,7 +168,7 @@ function printMatrix(matrix) {
 
 const output = [];
 Object.keys(months).sort().forEach((ym) => {
-  const result = aggregate_(months[ym].detail, months[ym].ship);
+  const result = aggregate_(months[ym].detail, months[ym].ship, months[ym].mode);
   const matrix = buildMonthlyMatrix_(ym, result);
   output.push({ ym, title: toWareki_(ym), matrix, result });
 
@@ -196,7 +207,8 @@ if (csvOutDir) {
   };
   console.log('\n================ CSV 出力 ================');
   output.forEach((m) => {
-    write(`${m.title}_部門別.csv`, m.matrix[3].map(String), m.matrix.slice(4));
+    // タブにそのまま貼れるよう、見出しから注記まで全行を書き出す
+    write(`${m.title}_部門別.csv`, m.matrix[0].map(String), m.matrix.slice(1));
     write(`${m.title}_受注明細.csv`,
       ['年月', '注文番号', '部門', '取引先', '送付先', 'SKU', '商品', '数量', '原価単価', '原価', '数量の確度'],
       m.result.lines.map((l) => [m.ym, l.orderNo, l.segment, l.partner, l.shipTo, l.sku,

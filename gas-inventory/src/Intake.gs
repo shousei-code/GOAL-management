@@ -41,7 +41,7 @@ function importFile_(file) {
 
   parsed.rows.forEach(function (r) {
     var base = parsed.kind === 'ORDER'
-      ? [ym, r.orderNo, r.productName, r.itemCount].join('|')
+      ? [ym, r.orderNo, r.sku, r.productName, r.itemCount].join('|')
       : [ym, r.orderNo, r.shipTo, r.size, r.col6, r.col7].join('|');
 
     seq[base] = (seq[base] || 0) + 1;
@@ -50,7 +50,8 @@ function importFile_(file) {
     known[hash] = true;
 
     if (parsed.kind === 'ORDER') {
-      rows.push([ym, r.orderNo, r.productName, toNumber_(r.itemCount), r.shipTo, file.getName(), stamp, hash]);
+      rows.push([ym, r.orderNo, r.sku, r.productName, toNumber_(r.itemCount), r.shipTo, r.orderer,
+        parsed.quantityMode, file.getName(), stamp, hash]);
     } else {
       rows.push([ym, r.orderNo, r.orderer, r.shipTo, r.size, r.col6, r.col7, file.getName(), stamp, hash]);
     }

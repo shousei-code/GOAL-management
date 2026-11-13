@@ -25,29 +25,39 @@ function normalizeShippingPair_(a, b) {
  *
  * @param {Array<{orderNo:string, productName:string, itemCount:*, shipTo:string}>} rows
  */
-function buildOrderLines_(rows) {
+function buildOrderLines_(rows, mode) {
+  mode = mode || 'ORDER';
+
   var orders = {};
   var order = [];
 
   rows.forEach(function (r) {
     var no = normalizeText_(r.orderNo);
     if (no === '') return;
+
     if (!orders[no]) {
       orders[no] = {
         orderNo: no, shipTo: normalizeText_(r.shipTo), orderer: normalizeText_(r.orderer),
-        itemCount: toNumber_(r.itemCount), lines: []
+        itemCount: 0, lines: []
       };
       order.push(no);
     }
     if (!orders[no].orderer) orders[no].orderer = normalizeText_(r.orderer);
-    // 合計点数は全行同じ値が入っている想定。食い違う場合は大きい方を採用して印をつける
-    var c = toNumber_(r.itemCount);
-    if (c > orders[no].itemCount) {
-      orders[no].itemCount = c;
-      orders[no].itemCountConflict = true;
+
+    var qty = toNumber_(r.itemCount);
+    if (mode === 'ORDER') {
+      // 合計点数は全行同じ値が入っている想定。食い違う場合は大きい方を採用して印をつける
+      if (qty > orders[no].itemCount) {
+        if (orders[no].itemCount > 0) orders[no].itemCountConflict = true;
+        orders[no].itemCount = qty;
+      }
     }
-    var p = matchProduct_(r.productName);
-    orders[no].lines.push({ rawName: normalizeText_(r.productName), product: p });
+
+    orders[no].lines.push({
+      rawName: normalizeText_(r.productName),
+      product: matchProduct_(r.productName, r.sku),
+      qty: qty
+    });
   });
 
   var lines = [];
@@ -57,6 +67,7 @@ function buildOrderLines_(rows) {
     var o = orders[no];
     var seg = classifyOrder_(no, o.shipTo, o.orderer);
     var dept = seg.dept;
+
     if (o.itemCountConflict) {
       issues.push({ kind: '点数不一致', orderNo: no, detail: '同じ注文の行で商品点数が揃っていません' });
     }
@@ -89,30 +100,44 @@ function buildOrderLines_(rows) {
       }
     }
 
-    var qty, fixed;
-    if (o.itemCount <= 0) {
-      qty = 0; fixed = false;
-      issues.push({ kind: '点数不明', orderNo: no, detail: '商品点数が空欄または 0 です' });
-    } else if (o.itemCount % items.length === 0) {
-      qty = o.itemCount / items.length; fixed = true;
-    } else {
-      qty = round_(o.itemCount / items.length, 4); fixed = false;
-      issues.push({
-        kind: '数量推定不可', orderNo: no,
-        detail: '合計 ' + o.itemCount + ' 点 ÷ 商品 ' + items.length + ' 種類 が割り切れません。明細ごとの数量が必要です'
-      });
-    }
-
     if (seg.note) issues.push({ kind: '部門判定', orderNo: no, detail: seg.note });
 
     // 同じ注文に同じ商品が複数行ある場合はまとめる
     var bySku = {};
     var skuOrder = [];
-    items.forEach(function (l) {
-      var sku = l.product.sku;
-      if (!bySku[sku]) { bySku[sku] = { product: l.product, qty: 0 }; skuOrder.push(sku); }
+    var addQty = function (product, qty) {
+      var sku = product.sku;
+      if (!bySku[sku]) { bySku[sku] = { product: product, qty: 0 }; skuOrder.push(sku); }
       bySku[sku].qty += qty;
-    });
+    };
+
+    var fixed;
+    if (mode === 'LINE') {
+      // 明細行ごとに数量が入っているので、そのまま使う（推定なし）
+      fixed = true;
+      items.forEach(function (l) {
+        if (l.qty <= 0) {
+          issues.push({ kind: '数量不明', orderNo: no, detail: l.product.name + ' の数量が空欄または 0 です' });
+        }
+        addQty(l.product, l.qty);
+      });
+    } else {
+      // 「商品点数」が注文単位の合計しかないので、商品種類数で割って推定する
+      var qty;
+      if (o.itemCount <= 0) {
+        qty = 0; fixed = false;
+        issues.push({ kind: '点数不明', orderNo: no, detail: '商品点数が空欄または 0 です' });
+      } else if (o.itemCount % items.length === 0) {
+        qty = o.itemCount / items.length; fixed = true;
+      } else {
+        qty = round_(o.itemCount / items.length, 4); fixed = false;
+        issues.push({
+          kind: '数量推定不可', orderNo: no,
+          detail: '合計 ' + o.itemCount + ' 点 ÷ 商品 ' + items.length + ' 種類 が割り切れません。明細ごとの数量が必要です'
+        });
+      }
+      items.forEach(function (l) { addQty(l.product, qty); });
+    }
 
     skuOrder.forEach(function (sku) {
       var e = bySku[sku];
@@ -172,8 +197,8 @@ function buildShipments_(rows) {
 }
 
 /** 明細と送料を突き合わせ、部門別・商品別に集計する */
-function aggregate_(detailRows, shipRows) {
-  var built = buildOrderLines_(detailRows);
+function aggregate_(detailRows, shipRows, quantityMode) {
+  var built = buildOrderLines_(detailRows, quantityMode);
   var ship = buildShipments_(shipRows);
   var issues = built.issues.concat(ship.issues);
 

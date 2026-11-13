@@ -17,17 +17,20 @@ function rebuildAll() {
 
     var months = {};
     var touch = function (ym) {
-      if (!months[ym]) months[ym] = { order: [], ship: [] };
+      if (!months[ym]) months[ym] = { order: [], ship: [], mode: 'ORDER' };
       return months[ym];
     };
 
     orderRows.forEach(function (r) {
       var ym = normalizeText_(r['年月']);
       if (!ym) return;
-      touch(ym).order.push({
-        orderNo: r['注文番号'], productName: r['商品名'],
-        itemCount: r['商品点数'], shipTo: r['送付先名']
+      var m = touch(ym);
+      m.order.push({
+        orderNo: r['注文番号'], sku: r['品番'], productName: r['商品名'],
+        itemCount: r['数量'], shipTo: r['送付先名'], orderer: r['注文者名']
       });
+      // 明細ごとの数量が入っている月は推定しない（混在していれば明細優先）
+      if (normalizeText_(r['数量の種類']) === 'LINE') m.mode = 'LINE';
     });
     shipRows.forEach(function (r) {
       var ym = normalizeText_(r['年月']);
@@ -42,7 +45,7 @@ function rebuildAll() {
 
     Object.keys(months).sort().forEach(function (ym) {
       var m = months[ym];
-      var r = aggregate_(m.order, m.ship);
+      var r = aggregate_(m.order, m.ship, m.mode);
 
       writeMonthlySheet_(ym, r);   // 「令和8年9月」のような月タブを作る／更新する
 

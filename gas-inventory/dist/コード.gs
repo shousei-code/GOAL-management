@@ -5,7 +5,7 @@
  * 直接編集せず、src/ を直してから次のコマンドで作り直してください。
  *   node tools/build-bundle.js
  *
- * 生成日時: 2026-10-30T02:41:14.939Z
+ * 生成日時: 2026-11-13T05:27:55.327Z
  */
 
 // ==========================================================================
@@ -67,9 +67,26 @@ var SHEETS = {
  */
 var FORMATS = [
   {
-    id: 'order_detail',
+    // 2026-10 以降の形式。明細行ごとに品番と数量が入っているので推定が不要
+    id: 'order_detail_line',
     kind: 'ORDER',
-    match: { headers: [['注文番号'], ['商品名'], ['商品点数', '点数', '数量']] },
+    quantityMode: 'LINE',
+    match: { headers: [['注文番号'], ['品名（明細）', '品名(明細)'], ['数量（明細）', '数量(明細)']] },
+    columns: {
+      orderNo:     ['注文番号', '受注番号', 'Order ID'],
+      sku:         ['品番（明細）', '品番(明細)', '品番', 'SKU'],
+      productName: ['品名（明細）', '品名(明細)', '品名', '商品名'],
+      itemCount:   ['数量（明細）', '数量(明細)'],
+      shipTo:      ['送付先名', 'お届け先', '配送先'],
+      orderer:     ['注文者名', 'ご依頼主']
+    }
+  },
+  {
+    // 2026-09 までの形式。「商品点数」が注文単位の合計なので数量を推定する
+    id: 'order_detail_total',
+    kind: 'ORDER',
+    quantityMode: 'ORDER',
+    match: { headers: [['注文番号'], ['商品名'], ['商品点数', '点数']] },
     columns: {
       orderNo:     ['注文番号', '受注番号', 'Order ID'],
       productName: ['商品名', '品名', 'タイトル'],
@@ -253,8 +270,68 @@ var PRODUCT_RULES = [
   { re: /ハリトス|HARITHOTH/i,               sku: 'HARITHOTH', name: 'ハリトス ファンデーション',         type: 'ITEM', cost: 6000 }
 ];
 
-/** 商品名から商品マスタの 1 件を引く。該当なしは null */
-function matchProduct_(rawName) {
+/**
+ * 受注システムの「品番（明細）」から商品を引くための対応表。
+ * 商品名のゆらぎに左右されないので、品番がある月はこちらを優先します。
+ * 新しい品番が出てきたら 1 行足してください（「要確認」シートに未登録として出ます）。
+ */
+var SKU_CODES = {
+  // Viváte BIJU System（1000ml）
+  'biju1000ml-1': 'BIJU-1',
+  'biju1000ml-2': 'BIJU-2',
+  'biju1000ml-3': 'BIJU-3',
+  'biju1000ml-4': 'BIJU-4',
+  // Viváte H 詰替用（1000ml）
+  'vivate-sh1000ml': 'SP-1000',
+  'vivate-tr1000ml': 'TM-1000',
+  // Viváte H 本体（300ml）
+  'vivate-sh': 'SP-300',
+  'vivate-tr': 'TM-300',
+  // ビジュケアミルク（100ml）
+  'vivate-milk': 'MILK-100',
+  // お試し・サンプル（100ml）
+  'vivate sample - sp100ml': 'SP-100',
+  'vivate sample - tr100ml': 'TM-100',
+  // 他社・仕入商品
+  'shampoosommelierbrush': 'BRUSH',
+  'harithoth': 'HARITHOTH',
+  // 自由が丘シリーズ
+  'a_010': 'JIYU-SP-700',
+  'jygtrr1': 'JIYU-TM-700',
+  'jtr1': 'JIYU-TM-250',
+  // セット商品のページ（親行）。中身が別行に並ぶので原価は子行で計上する
+  'set_vivate_sp_tm_1000ml_bigsize': 'BUNDLE',
+  'set_vivate100ml-travel_size': 'BUNDLE',
+  'set_vivate_milk100ml-travel_size': 'BUNDLE',
+  'vivate-sp_tr_milk_3set': 'BUNDLE',
+  'vivate-set': 'BUNDLE',
+  // 販促物
+  'pamphlet': 'PROMO-PAMPHLET',
+  'pamphlet2': 'PROMO-PAMPHLET',
+  'milk-pamphlet': 'PROMO-PAMPHLET'
+};
+
+/** SKU -> 商品マスタの 1 件（PRODUCT_RULES から引けるようにした索引） */
+function productBySku_(sku) {
+  for (var i = 0; i < PRODUCT_RULES.length; i++) {
+    if (PRODUCT_RULES[i].sku === sku) return PRODUCT_RULES[i];
+  }
+  return null;
+}
+
+/**
+ * 商品を引く。品番があればそれを優先し、無ければ商品名から判定する。
+ * @param {string} rawName 商品名
+ * @param {string=} code   品番（明細）。無ければ省略
+ * @return {Object|null}
+ */
+function matchProduct_(rawName, code) {
+  var key = normalizeText_(code).toLowerCase();
+  if (key && SKU_CODES[key]) {
+    var byCode = productBySku_(SKU_CODES[key]);
+    if (byCode) return byCode;
+  }
+
   var name = normalizeText_(rawName).replace(/\s+/g, ' ');
   for (var i = 0; i < PRODUCT_RULES.length; i++) {
     var rule = PRODUCT_RULES[i];
@@ -320,6 +397,19 @@ function isJiyugaokaSku_(sku) {
 }
 
 /**
+ * 注文番号の形で分かる販売チャネル。いずれも 004Vivate に入れたうえで印をつけます。
+ * 別部門にしたい場合はここの dept を変えてください。
+ */
+var CHANNEL_RULES = [
+  { re: /^influencer/i, dept: DEPT.VIVATE,
+    note: 'インフルエンサー向け発送として 004Vivate に入れています（販促費扱いにするか確認してください）' },
+  { re: /sample/i,      dept: DEPT.VIVATE,
+    note: 'サンプル発送として 004Vivate に入れています（販促費扱いにするか確認してください）' },
+  { re: /^\d{8}$/,      dept: DEPT.VIVATE,
+    note: '8桁の注文番号です。別チャネルの EC として 004Vivate に入れています（部門を確認してください）' }
+];
+
+/**
  * 注文番号（＋送付先名）から部門を判定する。
  *
  * ※ 005AGT / 006CP旗の台 / 007CP高田 には、この受注データからは何も入りません
@@ -344,23 +434,31 @@ function classifyOrder_(orderNo, shipTo, orderer) {
   var hit = byPartner(no);
   if (hit) return { dept: hit.dept, partner: hit.name, note: '' };
 
-  // 2. 5 桁＝カラープラス向け。自社店舗宛も含めてすべて 008BIJU（卸）
+  // 2. 販促・サンプル・別番号帯の EC。いずれも Vivate の販売活動なので 004Vivate に入れ、
+  //    判断を変えられるように「要確認」へ印をつける
+  for (var c = 0; c < CHANNEL_RULES.length; c++) {
+    if (CHANNEL_RULES[c].re.test(no)) {
+      return { dept: CHANNEL_RULES[c].dept, partner: to || no, note: CHANNEL_RULES[c].note };
+    }
+  }
+
+  // 3. 5 桁＝カラープラス向け。自社店舗宛も含めてすべて 008BIJU（卸）
   if (/^\d{5}$/.test(no)) {
     var note = /カラープラス/.test(to) ? '' : '5桁だが送付先が「カラープラス」ではありません';
     return { dept: DEPT.BIJU, partner: to, note: note };
   }
 
-  // 3. 4 桁＝Vivate の EC（BtoC）
+  // 4. 4 桁＝Vivate の EC（BtoC）
   if (/^\d{4}$/.test(no)) {
     return { dept: DEPT.VIVATE, partner: to, note: '' };
   }
 
-  // 4. 注文番号で分からなければ、送付先名 → 注文者名 の順に見る
+  // 5. 注文番号で分からなければ、送付先名 → 注文者名 の順に見る
   //    （SENSE から個人宅へ直送する注文は、注文者名にだけ店名が入る）
   hit = byPartner(to) || byPartner(from);
   if (hit) return { dept: hit.dept, partner: hit.name, note: '' };
 
-  // 5. どのルールにも当てはまらないものは 000共通 に入れ、要確認として印をつける
+  // 6. どのルールにも当てはまらないものは 000共通 に入れ、要確認として印をつける
   return {
     dept: DEPT.COMMON,
     partner: to || no,
@@ -415,29 +513,39 @@ function normalizeShippingPair_(a, b) {
  *
  * @param {Array<{orderNo:string, productName:string, itemCount:*, shipTo:string}>} rows
  */
-function buildOrderLines_(rows) {
+function buildOrderLines_(rows, mode) {
+  mode = mode || 'ORDER';
+
   var orders = {};
   var order = [];
 
   rows.forEach(function (r) {
     var no = normalizeText_(r.orderNo);
     if (no === '') return;
+
     if (!orders[no]) {
       orders[no] = {
         orderNo: no, shipTo: normalizeText_(r.shipTo), orderer: normalizeText_(r.orderer),
-        itemCount: toNumber_(r.itemCount), lines: []
+        itemCount: 0, lines: []
       };
       order.push(no);
     }
     if (!orders[no].orderer) orders[no].orderer = normalizeText_(r.orderer);
-    // 合計点数は全行同じ値が入っている想定。食い違う場合は大きい方を採用して印をつける
-    var c = toNumber_(r.itemCount);
-    if (c > orders[no].itemCount) {
-      orders[no].itemCount = c;
-      orders[no].itemCountConflict = true;
+
+    var qty = toNumber_(r.itemCount);
+    if (mode === 'ORDER') {
+      // 合計点数は全行同じ値が入っている想定。食い違う場合は大きい方を採用して印をつける
+      if (qty > orders[no].itemCount) {
+        if (orders[no].itemCount > 0) orders[no].itemCountConflict = true;
+        orders[no].itemCount = qty;
+      }
     }
-    var p = matchProduct_(r.productName);
-    orders[no].lines.push({ rawName: normalizeText_(r.productName), product: p });
+
+    orders[no].lines.push({
+      rawName: normalizeText_(r.productName),
+      product: matchProduct_(r.productName, r.sku),
+      qty: qty
+    });
   });
 
   var lines = [];
@@ -447,6 +555,7 @@ function buildOrderLines_(rows) {
     var o = orders[no];
     var seg = classifyOrder_(no, o.shipTo, o.orderer);
     var dept = seg.dept;
+
     if (o.itemCountConflict) {
       issues.push({ kind: '点数不一致', orderNo: no, detail: '同じ注文の行で商品点数が揃っていません' });
     }
@@ -479,30 +588,44 @@ function buildOrderLines_(rows) {
       }
     }
 
-    var qty, fixed;
-    if (o.itemCount <= 0) {
-      qty = 0; fixed = false;
-      issues.push({ kind: '点数不明', orderNo: no, detail: '商品点数が空欄または 0 です' });
-    } else if (o.itemCount % items.length === 0) {
-      qty = o.itemCount / items.length; fixed = true;
-    } else {
-      qty = round_(o.itemCount / items.length, 4); fixed = false;
-      issues.push({
-        kind: '数量推定不可', orderNo: no,
-        detail: '合計 ' + o.itemCount + ' 点 ÷ 商品 ' + items.length + ' 種類 が割り切れません。明細ごとの数量が必要です'
-      });
-    }
-
     if (seg.note) issues.push({ kind: '部門判定', orderNo: no, detail: seg.note });
 
     // 同じ注文に同じ商品が複数行ある場合はまとめる
     var bySku = {};
     var skuOrder = [];
-    items.forEach(function (l) {
-      var sku = l.product.sku;
-      if (!bySku[sku]) { bySku[sku] = { product: l.product, qty: 0 }; skuOrder.push(sku); }
+    var addQty = function (product, qty) {
+      var sku = product.sku;
+      if (!bySku[sku]) { bySku[sku] = { product: product, qty: 0 }; skuOrder.push(sku); }
       bySku[sku].qty += qty;
-    });
+    };
+
+    var fixed;
+    if (mode === 'LINE') {
+      // 明細行ごとに数量が入っているので、そのまま使う（推定なし）
+      fixed = true;
+      items.forEach(function (l) {
+        if (l.qty <= 0) {
+          issues.push({ kind: '数量不明', orderNo: no, detail: l.product.name + ' の数量が空欄または 0 です' });
+        }
+        addQty(l.product, l.qty);
+      });
+    } else {
+      // 「商品点数」が注文単位の合計しかないので、商品種類数で割って推定する
+      var qty;
+      if (o.itemCount <= 0) {
+        qty = 0; fixed = false;
+        issues.push({ kind: '点数不明', orderNo: no, detail: '商品点数が空欄または 0 です' });
+      } else if (o.itemCount % items.length === 0) {
+        qty = o.itemCount / items.length; fixed = true;
+      } else {
+        qty = round_(o.itemCount / items.length, 4); fixed = false;
+        issues.push({
+          kind: '数量推定不可', orderNo: no,
+          detail: '合計 ' + o.itemCount + ' 点 ÷ 商品 ' + items.length + ' 種類 が割り切れません。明細ごとの数量が必要です'
+        });
+      }
+      items.forEach(function (l) { addQty(l.product, qty); });
+    }
 
     skuOrder.forEach(function (sku) {
       var e = bySku[sku];
@@ -562,8 +685,8 @@ function buildShipments_(rows) {
 }
 
 /** 明細と送料を突き合わせ、部門別・商品別に集計する */
-function aggregate_(detailRows, shipRows) {
-  var built = buildOrderLines_(detailRows);
+function aggregate_(detailRows, shipRows, quantityMode) {
+  var built = buildOrderLines_(detailRows, quantityMode);
   var ship = buildShipments_(shipRows);
   var issues = built.issues.concat(ship.issues);
 
@@ -807,7 +930,8 @@ HEADERS[SHEETS.MASTER] = [
 ];
 
 HEADERS[SHEETS.RAW_ORDER] = [
-  '年月', '注文番号', '商品名', '商品点数', '送付先名', 'ソースファイル', '取込日時', '行ハッシュ'
+  '年月', '注文番号', '品番', '商品名', '数量', '送付先名', '注文者名', '数量の種類',
+  'ソースファイル', '取込日時', '行ハッシュ'
 ];
 
 HEADERS[SHEETS.RAW_SHIP] = [
@@ -1025,14 +1149,47 @@ function excelToTable_(file) {
 }
 
 /**
- * ファイル名から対象年月を取り出す（CSV 自体に日付列が無いため）。
- * 「2026年9月」「202609」「2026_9」「2026-09」のいずれにも対応。見つからなければ null。
+ * ファイル名から対象年月を取り出す。
+ * 「2026年9月」「202609」「2026_9」「2026-09」のほか、年が無い「10月」にも対応します。
+ * 年が無い場合は取込時点の年を使い、その月が未来になるときは前年とみなします
+ * （1 月に 12 月分を取り込むケース）。
+ * @param {string} fileName
+ * @param {Date=} now 判定の基準日。省略時は現在
+ * @return {?string} 'yyyy-MM'、判定できなければ null
  */
-function extractYearMonth_(fileName) {
+function extractYearMonth_(fileName, now) {
   var s = normalizeText_(fileName);
+
   var m = s.match(/(20\d{2})\D{0,3}(1[0-2]|0[1-9]|[1-9])(?!\d)/);
-  if (!m) return null;
-  return m[1] + '-' + ('0' + m[2]).slice(-2);
+  if (m) return m[1] + '-' + ('0' + m[2]).slice(-2);
+
+  // 「10月」のように月だけのファイル名
+  m = s.match(/(1[0-2]|[1-9])\s*月/);
+  if (m) {
+    var base = now || new Date();
+    var month = parseInt(m[1], 10);
+    var year = base.getFullYear();
+    if (month > base.getMonth() + 1) year -= 1;
+    return year + '-' + ('0' + month).slice(-2);
+  }
+  return null;
+}
+
+/** 送料ファイルの「出荷日」から対象年月を決める（いちばん多い年月を採る） */
+function yearMonthFromShipDates_(rows) {
+  var count = {};
+  rows.forEach(function (r) {
+    var d = toDate_(r.shipDate);
+    if (!d) return;
+    var ym = ym_(d);
+    count[ym] = (count[ym] || 0) + 1;
+  });
+
+  var best = null;
+  Object.keys(count).forEach(function (ym) {
+    if (!best || count[ym] > count[best]) best = ym;
+  });
+  return best;
 }
 
 /** ヘッダ行を探す（上から 10 行以内で、2 つ以上の非空セルがある最初の行） */
@@ -1101,6 +1258,7 @@ function parseFile_(file) {
     if (format.kind === 'ORDER') {
       rows.push({
         orderNo: normalizeText_(get(row, 'orderNo')),
+        sku: normalizeText_(get(row, 'sku')),
         productName: normalizeText_(get(row, 'productName')),
         itemCount: get(row, 'itemCount'),
         shipTo: normalizeText_(get(row, 'shipTo')),
@@ -1118,13 +1276,20 @@ function parseFile_(file) {
         col6: get(row, 'packages'),
         col7: get(row, 'amount')
       });
+      rows[rows.length - 1].shipDate = get(row, 'shipDate');
     }
   }
+
+  // 年月は「送料ファイルの出荷日」>「ファイル名」の順で決める
+  var ym = null;
+  if (format.kind === 'SHIPPING') ym = yearMonthFromShipDates_(rows);
+  if (!ym) ym = extractYearMonth_(file.getName());
 
   return {
     kind: format.kind,
     formatId: format.id,
-    ym: extractYearMonth_(file.getName()),
+    quantityMode: format.quantityMode || 'ORDER',
+    ym: ym,
     rows: rows,
     readCount: rows.length
   };
@@ -1177,7 +1342,7 @@ function importFile_(file) {
 
   parsed.rows.forEach(function (r) {
     var base = parsed.kind === 'ORDER'
-      ? [ym, r.orderNo, r.productName, r.itemCount].join('|')
+      ? [ym, r.orderNo, r.sku, r.productName, r.itemCount].join('|')
       : [ym, r.orderNo, r.shipTo, r.size, r.col6, r.col7].join('|');
 
     seq[base] = (seq[base] || 0) + 1;
@@ -1186,7 +1351,8 @@ function importFile_(file) {
     known[hash] = true;
 
     if (parsed.kind === 'ORDER') {
-      rows.push([ym, r.orderNo, r.productName, toNumber_(r.itemCount), r.shipTo, file.getName(), stamp, hash]);
+      rows.push([ym, r.orderNo, r.sku, r.productName, toNumber_(r.itemCount), r.shipTo, r.orderer,
+        parsed.quantityMode, file.getName(), stamp, hash]);
     } else {
       rows.push([ym, r.orderNo, r.orderer, r.shipTo, r.size, r.col6, r.col7, file.getName(), stamp, hash]);
     }
@@ -1454,17 +1620,20 @@ function rebuildAll() {
 
     var months = {};
     var touch = function (ym) {
-      if (!months[ym]) months[ym] = { order: [], ship: [] };
+      if (!months[ym]) months[ym] = { order: [], ship: [], mode: 'ORDER' };
       return months[ym];
     };
 
     orderRows.forEach(function (r) {
       var ym = normalizeText_(r['年月']);
       if (!ym) return;
-      touch(ym).order.push({
-        orderNo: r['注文番号'], productName: r['商品名'],
-        itemCount: r['商品点数'], shipTo: r['送付先名']
+      var m = touch(ym);
+      m.order.push({
+        orderNo: r['注文番号'], sku: r['品番'], productName: r['商品名'],
+        itemCount: r['数量'], shipTo: r['送付先名'], orderer: r['注文者名']
       });
+      // 明細ごとの数量が入っている月は推定しない（混在していれば明細優先）
+      if (normalizeText_(r['数量の種類']) === 'LINE') m.mode = 'LINE';
     });
     shipRows.forEach(function (r) {
       var ym = normalizeText_(r['年月']);
@@ -1479,7 +1648,7 @@ function rebuildAll() {
 
     Object.keys(months).sort().forEach(function (ym) {
       var m = months[ym];
-      var r = aggregate_(m.order, m.ship);
+      var r = aggregate_(m.order, m.ship, m.mode);
 
       writeMonthlySheet_(ym, r);   // 「令和8年9月」のような月タブを作る／更新する
 

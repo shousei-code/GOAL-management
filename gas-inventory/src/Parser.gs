@@ -53,14 +53,47 @@ function excelToTable_(file) {
 }
 
 /**
- * ファイル名から対象年月を取り出す（CSV 自体に日付列が無いため）。
- * 「2026年9月」「202609」「2026_9」「2026-09」のいずれにも対応。見つからなければ null。
+ * ファイル名から対象年月を取り出す。
+ * 「2026年9月」「202609」「2026_9」「2026-09」のほか、年が無い「10月」にも対応します。
+ * 年が無い場合は取込時点の年を使い、その月が未来になるときは前年とみなします
+ * （1 月に 12 月分を取り込むケース）。
+ * @param {string} fileName
+ * @param {Date=} now 判定の基準日。省略時は現在
+ * @return {?string} 'yyyy-MM'、判定できなければ null
  */
-function extractYearMonth_(fileName) {
+function extractYearMonth_(fileName, now) {
   var s = normalizeText_(fileName);
+
   var m = s.match(/(20\d{2})\D{0,3}(1[0-2]|0[1-9]|[1-9])(?!\d)/);
-  if (!m) return null;
-  return m[1] + '-' + ('0' + m[2]).slice(-2);
+  if (m) return m[1] + '-' + ('0' + m[2]).slice(-2);
+
+  // 「10月」のように月だけのファイル名
+  m = s.match(/(1[0-2]|[1-9])\s*月/);
+  if (m) {
+    var base = now || new Date();
+    var month = parseInt(m[1], 10);
+    var year = base.getFullYear();
+    if (month > base.getMonth() + 1) year -= 1;
+    return year + '-' + ('0' + month).slice(-2);
+  }
+  return null;
+}
+
+/** 送料ファイルの「出荷日」から対象年月を決める（いちばん多い年月を採る） */
+function yearMonthFromShipDates_(rows) {
+  var count = {};
+  rows.forEach(function (r) {
+    var d = toDate_(r.shipDate);
+    if (!d) return;
+    var ym = ym_(d);
+    count[ym] = (count[ym] || 0) + 1;
+  });
+
+  var best = null;
+  Object.keys(count).forEach(function (ym) {
+    if (!best || count[ym] > count[best]) best = ym;
+  });
+  return best;
 }
 
 /** ヘッダ行を探す（上から 10 行以内で、2 つ以上の非空セルがある最初の行） */
@@ -129,6 +162,7 @@ function parseFile_(file) {
     if (format.kind === 'ORDER') {
       rows.push({
         orderNo: normalizeText_(get(row, 'orderNo')),
+        sku: normalizeText_(get(row, 'sku')),
         productName: normalizeText_(get(row, 'productName')),
         itemCount: get(row, 'itemCount'),
         shipTo: normalizeText_(get(row, 'shipTo')),
@@ -146,13 +180,20 @@ function parseFile_(file) {
         col6: get(row, 'packages'),
         col7: get(row, 'amount')
       });
+      rows[rows.length - 1].shipDate = get(row, 'shipDate');
     }
   }
+
+  // 年月は「送料ファイルの出荷日」>「ファイル名」の順で決める
+  var ym = null;
+  if (format.kind === 'SHIPPING') ym = yearMonthFromShipDates_(rows);
+  if (!ym) ym = extractYearMonth_(file.getName());
 
   return {
     kind: format.kind,
     formatId: format.id,
-    ym: extractYearMonth_(file.getName()),
+    quantityMode: format.quantityMode || 'ORDER',
+    ym: ym,
     rows: rows,
     readCount: rows.length
   };
