@@ -210,7 +210,8 @@ var CHANNEL_RULES = [
   // いずれも 004Vivate で確定（2026-11 確認済み）
   { re: /^influencer/i, dept: DEPT.VIVATE, note: '' },   // インフルエンサー発送
   { re: /sample/i,      dept: DEPT.VIVATE, note: '' },   // サンプル発送
-  { re: /^\d{8}$/,      dept: DEPT.VIVATE, note: '' }    // 8 桁の注文番号（別チャネルの EC）
+  { re: /^\d{8}$/,      dept: DEPT.VIVATE, note: '' },   // 8 桁の注文番号（別チャネルの EC）
+  { re: /^vivate[-_ ]?\d+$/i, dept: DEPT.VIVATE, note: '' }   // vivate-1 など個別採番の Vivate 発送
 ];
 
 // ※ 8 桁の注文でも、商品がすべて自由が丘シリーズなら 009自由が丘 に振り替わります

@@ -5,7 +5,7 @@
  * 直接編集せず、src/ を直してから次のコマンドで作り直してください。
  *   node tools/build-bundle.js
  *
- * 生成日時: 2026-11-13T05:41:53.157Z
+ * 生成日時: 2026-12-17T02:56:37.109Z
  */
 
 // ==========================================================================
@@ -102,7 +102,12 @@ var FORMATS = [
   {
     id: 'shipping',
     kind: 'SHIPPING',
-    match: { headers: [['注文番号'], ['出荷サイズ', '請求金額(税抜)', '請求金額（税抜）', '請求金額']] },
+    match: {
+      headers: [
+        ['注文番号', '受注番号'],
+        ['出荷サイズ', 'WMS登録サイズ', '請求金額(税抜)', '請求金額（税抜）', '請求金額']
+      ]
+    },
     columns: {
       orderNo:  ['注文番号', '受注番号'],
       orderer:  ['注文者名', 'ご依頼主'],
@@ -405,7 +410,8 @@ var CHANNEL_RULES = [
   // いずれも 004Vivate で確定（2026-11 確認済み）
   { re: /^influencer/i, dept: DEPT.VIVATE, note: '' },   // インフルエンサー発送
   { re: /sample/i,      dept: DEPT.VIVATE, note: '' },   // サンプル発送
-  { re: /^\d{8}$/,      dept: DEPT.VIVATE, note: '' }    // 8 桁の注文番号（別チャネルの EC）
+  { re: /^\d{8}$/,      dept: DEPT.VIVATE, note: '' },   // 8 桁の注文番号（別チャネルの EC）
+  { re: /^vivate[-_ ]?\d+$/i, dept: DEPT.VIVATE, note: '' }   // vivate-1 など個別採番の Vivate 発送
 ];
 
 // ※ 8 桁の注文でも、商品がすべて自由が丘シリーズなら 009自由が丘 に振り替わります

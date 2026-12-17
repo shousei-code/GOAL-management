@@ -43,10 +43,12 @@ function readXlsxTable(file) {
 import sys, csv, warnings
 warnings.filterwarnings('ignore')
 import openpyxl
-wb = openpyxl.load_workbook(sys.argv[1], data_only=True)
+wb = openpyxl.load_workbook(sys.argv[1], data_only=True, read_only=True)
 ws = wb[wb.sheetnames[0]]
 w = csv.writer(sys.stdout)
 for row in ws.iter_rows(values_only=True):
+    if not any(c is not None and str(c).strip() != '' for c in row):
+        continue   # Excel が持っている空行を捨てる
     w.writerow(['' if c is None else c for c in row])
 `;
   const out = require('child_process')
@@ -77,12 +79,12 @@ function classifyFile(file) {
   // 品名の列があれば受注明細。無ければ送料
   if (nameCol >= 0) {
     const c = {
-      orderNo: col('注文番号'), sku: col('品番（明細）', '品番(明細)', '品番', 'SKU'),
+      orderNo: col('注文番号', '受注番号'), sku: col('品番（明細）', '品番(明細)', '品番', 'SKU'),
       productName: nameCol,
       itemCount: lineQtyCol >= 0 ? lineQtyCol : col('商品点数', '点数', '数量'),
       shipTo: col('送付先名', 'お届け先'),
-      orderer: col('注文者名', 'ご依頼主'), size: col('出荷サイズ'),
-      packages: col('出荷個口数', '出荷個口', '個口数'),
+      orderer: col('注文者名', 'ご依頼主'), size: col('出荷サイズ', 'WMS登録サイズ'),
+      packages: col('出荷個口数', '請求個口数', '出荷個口', '個口数'),
       amount: col('請求金額(税抜)', '請求金額（税抜）', '請求金額')
     };
     const at = (r, k) => (c[k] >= 0 ? r[c[k]] : '');
@@ -100,9 +102,9 @@ function classifyFile(file) {
   }
 
   const c = {
-    orderNo: col('注文番号'), orderer: col('注文者名', 'ご依頼主'),
-    shipTo: col('送付先名', 'お届け先'), size: col('出荷サイズ'),
-    packages: col('出荷個口数', '出荷個口', '個口数'),
+    orderNo: col('注文番号', '受注番号'), orderer: col('注文者名', 'ご依頼主'),
+    shipTo: col('送付先名', 'お届け先'), size: col('出荷サイズ', 'WMS登録サイズ'),
+    packages: col('出荷個口数', '請求個口数', '出荷個口', '個口数'),
     amount: col('請求金額(税抜)', '請求金額（税抜）', '請求金額'),
     shipDate: col('出荷日', '発送日')
   };
