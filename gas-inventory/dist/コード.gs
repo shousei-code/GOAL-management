@@ -5,7 +5,7 @@
  * 直接編集せず、src/ を直してから次のコマンドで作り直してください。
  *   node tools/build-bundle.js
  *
- * 生成日時: 2026-12-17T02:56:37.109Z
+ * 生成日時: 2026-12-17T03:06:02.806Z
  */
 
 // ==========================================================================
@@ -466,12 +466,16 @@ function classifyOrder_(orderNo, shipTo, orderer) {
   hit = byPartner(to) || byPartner(from);
   if (hit) return { dept: hit.dept, partner: hit.name, note: '' };
 
-  // 6. どのルールにも当てはまらないものは 000共通 に入れ、要確認として印をつける
+  // 6. 注文番号が無い行だけ 000共通。それ以外の未登録の取引先は既定で 004Vivate に入れる
+  //    （毎月この形の個別採番が出てくるため。印は残すので「要確認」で見えます）
+  if (no === '') {
+    return { dept: DEPT.COMMON, partner: to, note: '注文番号がありません' };
+  }
   return {
-    dept: DEPT.COMMON,
+    dept: DEPT.VIVATE,
     partner: to || no,
-    note: no === '' ? '注文番号がありません'
-                    : '未登録の取引先です。000共通 に入れています（部門の割り当てを確認してください）'
+    note: '未登録の取引先です。既定として 004Vivate に入れています'
+        + '（別部門にする場合は PARTNER_RULES / CHANNEL_RULES に追加してください）'
   };
 }
 

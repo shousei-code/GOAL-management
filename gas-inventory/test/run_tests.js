@@ -80,7 +80,6 @@ check('sense は 003SENSE', classifyOrder_('sense20260906', 'SENSE beauty salon'
 check('koujitsu は 004Vivate', classifyOrder_('koujitsu', '株式会社koujitsu').dept, DEPT.VIVATE);
 check('LOUNGE は 008BIJU',
   classifyOrder_('LOUNGE Hair&Grooming', 'LOUNGE Hair&Grooming つつじヶ丘店').dept, DEPT.BIJU);
-check('未登録の取引先は 000共通', classifyOrder_('謎の商店', '謎の商店').dept, DEPT.COMMON);
 check('送付先が個人でも注文者名が SENSE なら 003SENSE',
   classifyOrder_('20268141345', '一戸 和巳', 'SENSE   beauty salon').dept, DEPT.SENSE);
 check('注文番号が数字の羅列でも送付先で判定できる',
@@ -219,8 +218,8 @@ check('8桁は 004Vivate', classifyOrder_('10001980', '個人 C').dept, DEPT.VIV
 check('8桁も確定なので印をつけない', classifyOrder_('10001980', '個人 C').note, '');
 check('vivate-1 は 004Vivate', classifyOrder_('vivate-1', '個人 F').dept, DEPT.VIVATE);
 check('Vivate-3 も 004Vivate（大文字小文字を無視）', classifyOrder_('Vivate-3', '個人 G').dept, DEPT.VIVATE);
-check('vivate-sh のような品番は注文番号として扱わない',
-  classifyOrder_('vivate-sh', '個人 H').dept, DEPT.COMMON);
+check('確定ルールで入った注文には印がつかない', classifyOrder_('vivate-1', '個人 F').note, '');
+check('既定で入れた注文には印がつく', classifyOrder_('vivate-sh', '個人 H').note !== '', true);
 check('8桁でも自由が丘だけなら 009',
   buildOrderLines_([{ orderNo: '10001977', sku: 'A_010', productName: '自由が丘シャンプー 700ml リフィル', itemCount: 1, shipTo: '個人 E' }], 'LINE').lines[0].segment,
   DEPT.JIYU);
