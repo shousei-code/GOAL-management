@@ -205,6 +205,10 @@ node tools/analyze.js <受注明細CSV> <送料CSV>
 
 # 集計結果を CSV に書き出す
 node tools/analyze.js <受注明細CSV> <送料CSV> --csv ./out
+
+# PDF にする（税理士さんへ渡す用。月ごとに 1 ページ・A4 横）
+node tools/analyze.js <受注明細CSV> <送料CSV> --json ./out/data.json
+node tools/make_pdf.js ./out/data.json ./out/部門別原価.pdf
 ```
 
 計算ロジックは `src/*.gs` そのものを読み込んでいるので、GAS 側と必ず一致します。
@@ -237,6 +241,7 @@ gas-inventory/
 ├── tools/
 │   ├── gas-env.js       GAS グローバルの最小スタブ（テストと集計の共通基盤）
 │   ├── analyze.js       ローカル集計ツール
+│   ├── make_pdf.js      集計結果を PDF 化（Chromium で印刷）
 │   └── build-bundle.js  src/*.gs を 1 ファイルにまとめる
 ├── sample/              動作確認用 CSV（個人情報を含まない匿名データ）
 └── test/run_tests.js    ロジックのテスト
